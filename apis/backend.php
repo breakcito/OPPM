@@ -3,6 +3,30 @@ session_start();
 
 header('Content-Type: application/json');
 
+$resumenBalanzaSoloLectura = (int) ($_SESSION["cod_rol"] ?? 0) === 24;
+if (in_array($_POST["accion"] ?? null, [
+	'grabar_EditBalanza',
+	'grabar_EditFechaPesoinicial',
+	'grabar_EditFechaPesofinal',
+	'grabar_EditOperadorBalanza',
+	'grabar_LimpiarPesosLote',
+	'cierre_ResumenBalanza_ConfirmacionDescarga',
+	'reabrir_ResumenBalanza_ConfirmacionDescarga',
+	'update_RegistroManual_Humedad',
+], true)) {
+	if (empty($_SESSION["Id"]) || empty($_SESSION["cod_rol"])) {
+		http_response_code(401);
+		echo json_encode(["estado" => 0, "mensaje" => "Se requiere una sesión activa."]);
+		exit;
+	}
+
+	if ($resumenBalanzaSoloLectura) {
+		http_response_code(403);
+		echo json_encode(["estado" => 0, "mensaje" => "Resumen Balanza es de solo lectura para este rol."]);
+		exit;
+	}
+}
+
 // Se usan require_once porque varios modulos (por ejemplo print_ticketbalanza_segundotramo.php)
 // cargan estos mismos archivos: si se cargaran dos veces, PHP abortaria con "Cannot redeclare".
 require_once('../cnx/cnx.php');
@@ -89,6 +113,19 @@ function saveLog($datos, $folder = null)
 }
 
 // Obtiene los datos de Balanza pendientes por importar a la tabla de Validación de Datos del Primer Tramo de Despachos.
+// Valida las plantas habilitadas para recepción de mineral en el primer tramo.
+function f_PlantaIngresoHabilitada($enlace, $id_planta)
+{
+	$id_planta = filter_var($id_planta, FILTER_VALIDATE_INT, array('options' => array('min_range' => 1)));
+	if ($id_planta === false) {
+		return false;
+	}
+
+	$q_planta = "SELECT Id FROM tbconfig_plantas WHERE Id = " . intval($id_planta) . " AND estado = 'A' AND is_plantaingreso = 1";
+	$res_planta = mysqli_query($enlace, $q_planta);
+	return $res_planta && mysqli_num_rows($res_planta) > 0;
+}
+
 function cerrar_lote_desde_primer_tramo($enlace, $id_lote_a_cerrar, $g_fecha, $usuario_registro, $is_pesoinicial)
 {
 	// --------------------------------------------------------
@@ -5471,6 +5508,64 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 
 		echo json_encode(array('estado' => $estado, 'res' => $res));
 
+		break;
+
+	case 'get_informacion_roles':
+		$idRolSesion = (int) ($_SESSION['cod_rol'] ?? 0);
+		if (empty($_SESSION['Id']) || $idRolSesion < 1) {
+			http_response_code(401);
+			echo json_encode(['estado' => 0]);
+			break;
+		}
+
+		// Conserva la jerarquía y los filtros del menú principal.
+		$filtroAuditoria = !empty($_SESSION['modo_auditoria_ison']) ? 'AND S.modo_auditoria = 1' : '';
+		$menusPorRol = "FROM tb_rol R
+			LEFT JOIN tb_men_seccion S
+				ON S.cod_rol = R.Id AND S.estado = 'A' $filtroAuditoria
+			LEFT JOIN tb_men_elemento E
+				ON E.cod_rol = R.Id AND E.cod_seccion = S.Id AND E.estado = 'A'
+			LEFT JOIN tb_men_subelemento SE
+				ON SE.cod_rol = R.Id AND SE.cod_elemento = E.Id AND SE.estado = 'A' AND E.tipo_elemento = 1
+			LEFT JOIN tb_men_subelemento2 SE2
+				ON SE2.cod_rol = R.Id AND SE2.cod_subelemento = SE.Id
+				AND SE2.estado = 'A' AND SE.tipo_elemento = 1";
+
+		try {
+			$permiso = mysqli_query($enlace, "SELECT 1 $menusPorRol
+				WHERE R.estado = 'A' AND R.Id = $idRolSesion AND (
+					(COALESCE(E.tipo_elemento, 0) <> 1 AND
+						SUBSTRING_INDEX(TRIM(E.url_elemento), '/', -1) = 'admin_usuarios.php')
+					OR (COALESCE(SE.tipo_elemento, 0) <> 1 AND
+						SUBSTRING_INDEX(TRIM(SE.url_subelemento), '/', -1) = 'admin_usuarios.php')
+					OR SUBSTRING_INDEX(TRIM(SE2.url_subelemento2), '/', -1) = 'admin_usuarios.php'
+				) LIMIT 1");
+			if ($permiso === false) {
+				throw new RuntimeException('No se pudo consultar el acceso a Administración de Usuarios.');
+			}
+			if (mysqli_num_rows($permiso) === 0) {
+				http_response_code(403);
+				echo json_encode(['estado' => 0]);
+				break;
+			}
+
+			$resultado = mysqli_query($enlace, "SELECT R.Id AS rol_id, R.nom_rol AS rol,
+				S.Id AS seccion_id, S.nom_seccion AS seccion,
+				E.Id AS elemento_id, E.nom_elemento AS elemento,
+				SE.Id AS subelemento_id, SE.nom_subelemento AS subelemento,
+				SE2.Id AS opcion_id, SE2.nom_subelemento2 AS opcion
+				$menusPorRol WHERE R.estado = 'A'
+				ORDER BY R.nom_rol, R.Id, S.orden, S.Id, E.orden, E.Id,
+					SE.orden, SE.Id, SE2.orden, SE2.Id");
+			if ($resultado === false) {
+				throw new RuntimeException('No se pudo consultar los menús de los roles.');
+			}
+			echo json_encode(['estado' => 1, 'res' => mysqli_fetch_all($resultado, MYSQLI_ASSOC)], JSON_INVALID_UTF8_SUBSTITUTE);
+		} catch (RuntimeException $error) {
+			error_log($error->getMessage());
+			http_response_code(500);
+			echo json_encode(['estado' => 0]);
+		}
 		break;
 
 	case 'grabar_usuario':
@@ -22137,6 +22232,14 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 
 	case 'grabar_GestionLotes':
 		$estado = 0;
+		$plantaingreso = isset($_POST["plantaingreso"]) ? $_POST["plantaingreso"] : '';
+		if (isset($_POST["is_pesoinicial"]) && $_POST["is_pesoinicial"] == 1) {
+			if (!f_PlantaIngresoHabilitada($enlace, $plantaingreso)) {
+				echo json_encode(array('estado' => 0, 'mensaje' => 'Debe seleccionar una planta de ingreso activa y habilitada.'));
+				break;
+			}
+			$plantaingreso = intval($plantaingreso);
+		}
 
 		// Recupera variables
 		$id_ingreso = mysqli_real_escape_string($enlace, $_POST["id_ingreso"]);
@@ -22171,6 +22274,7 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 
 		if ($is_pesoinicial == 1) {
 			$q_save = "UPDATE catalogolotes SET ";
+			$q_save .= "balanza_id_planta = " . $plantaingreso . ", ";
 			$q_save .= "tFechaInicialBalanza = '" . $g_date . "', ";
 			$q_save .= "tHoraInicialBalanza = '" . $g_time . "', ";
 			$q_save .= "nPeso_InicialBalanza = " . $peso_inicial . ", ";
@@ -23864,26 +23968,34 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center; font-weight: bold; background-color: #f8da62;">';
 					$html .= '		<label id="lbl_text_2_' . $row_balanza["id_controlIngresoVehiculo"] . '">' . $row_balanza["placa"] . '</label>';
-					$html .= '    <i id="event_click_2_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 2, ' . "'" . $row_balanza["placa"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					if (!$resumenBalanzaSoloLectura) {
+						$html .= '    <i id="event_click_2_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 2, ' . "'" . $row_balanza["placa"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					}
 					$html .= '  </td>';
 
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
 					$html .= '		<label id="lbl_text_3_' . $row_balanza["id_controlIngresoVehiculo"] . '">' . $row_balanza["placa2"] . '</label>';
-					$html .= '    <i id="event_click_3_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 3, ' . "'" . $row_balanza["placa2"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					if (!$resumenBalanzaSoloLectura) {
+						$html .= '    <i id="event_click_3_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 3, ' . "'" . $row_balanza["placa2"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					}
 					$html .= '  </td>';
 
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
 
 					if ($row_balanza["id_tipoingresounidad"] == 1) {
 						$html .= '		<label id="lbl_text_18_' . $row_balanza["id_CatalogoLotes"] . '">' . $row_balanza["PLANTA_INGRESO"] . '</label>';
-						$html .= '    <i id="event_click_18_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 18, ' . "'" . $row_balanza["PLANTA_INGRESO"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						if (!$resumenBalanzaSoloLectura) {
+							$html .= '    <i id="event_click_18_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 18, ' . "'" . $row_balanza["PLANTA_INGRESO"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						}
 					}
 
 					$html .= '  </td>';
 
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
 					$html .= '		<label id="lbl_text_4_' . $row_balanza["id_controlIngresoVehiculo"] . '">' . $row_balanza["documento"] . '</label>';
-					$html .= '    <i id="event_click_4_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 4, ' . "'" . $row_balanza["id_transportista"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					if (!$resumenBalanzaSoloLectura) {
+						$html .= '    <i id="event_click_4_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 4, ' . "'" . $row_balanza["id_transportista"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					}
 					$html .= '  </td>';
 
 					$html .= '  <td id="td_text_4_' . $row_balanza["id_controlIngresoVehiculo"] . '" style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
@@ -23892,12 +24004,16 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
 					$html .= '		<label id="lbl_text_5_' . $row_balanza["id_controlIngresoVehiculo"] . '">' . $row_balanza["TIPO_VEHICULO"] . '</label>';
-					$html .= '    <i id="event_click_5_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 5, ' . "'" . $row_balanza["id_tipovehiculo"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					if (!$resumenBalanzaSoloLectura) {
+						$html .= '    <i id="event_click_5_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 5, ' . "'" . $row_balanza["id_tipovehiculo"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					}
 					$html .= '  </td>';
 
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
 					$html .= '		<label id="lbl_text_6_' . $row_balanza["id_controlIngresoVehiculo"] . '">' . $row_balanza["dni_licencia"] . '</label>';
-					$html .= '    <i id="event_click_6_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 6, ' . "'" . $row_balanza["id_choferes"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					if (!$resumenBalanzaSoloLectura) {
+						$html .= '    <i id="event_click_6_' . $row_balanza["id_controlIngresoVehiculo"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_controlIngresoVehiculo"] . ', 6, ' . "'" . $row_balanza["id_choferes"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					}
 					$html .= '  </td>';
 
 					$html .= '  <td id="td_text_6_' . $row_balanza["id_controlIngresoVehiculo"] . '" style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
@@ -23908,7 +24024,9 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '		<label id="lbl_text_7_' . $row_balanza["id_CatalogoLotes"] . '">' . ((strlen($row_balanza["TIPO_CARGA"]) == 0) ? '---' : $row_balanza["TIPO_CARGA"]) . '</label>';
 
 					if ($row_balanza["id_tipoingresounidad"] == 1) {
-						$html .= '    <i id="event_click_7_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 7, ' . "'" . $row_balanza["balanza_id_tipocarga"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						if (!$resumenBalanzaSoloLectura) {
+							$html .= '    <i id="event_click_7_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 7, ' . "'" . $row_balanza["balanza_id_tipocarga"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						}
 						$html .= '    <input id="id_clientecondicion_' . $row_balanza["id_CatalogoLotes"] . '" type="hidden" value="' . $row_balanza["id_tipoingresounidad"] . '">';
 					}
 
@@ -23918,7 +24036,9 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '		<label id="lbl_text_8_' . $row_balanza["id_CatalogoLotes"] . '">' . ((strlen($row_balanza["ZONA_ORIGEN"]) == 0) ? '---' : $row_balanza["ZONA_ORIGEN"]) . '</label>';
 
 					if ($row_balanza["id_tipoingresounidad"] == 1) {
-						$html .= '    <i id="event_click_8_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 8, ' . "'" . $row_balanza["balanza_id_zonaorigen"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						if (!$resumenBalanzaSoloLectura) {
+							$html .= '    <i id="event_click_8_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 8, ' . "'" . $row_balanza["balanza_id_zonaorigen"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						}
 					}
 
 					$html .= '  </td>';
@@ -23927,7 +24047,9 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '		<label id="lbl_text_9_' . $row_balanza["id_CatalogoLotes"] . '">' . ((strlen($row_balanza["PROVEEDOR_MINERO"]) == 0) ? '---' : $row_balanza["PROVEEDOR_MINERO"]) . '</label>';
 
 					if ($row_balanza["id_tipoingresounidad"] == 1) {
-						$html .= '    <i id="event_click_9_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 9, ' . "'" . $row_balanza["balanza_id_proveedorminero"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						if (!$resumenBalanzaSoloLectura) {
+							$html .= '    <i id="event_click_9_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 9, ' . "'" . $row_balanza["balanza_id_proveedorminero"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						}
 					}
 
 					$html .= '  </td>';
@@ -23936,7 +24058,9 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '		<label id="lbl_text_10_' . $row_balanza["id_CatalogoLotes"] . '">' . ((strlen($row_balanza["ENCARGADO_MUESTRA"]) == 0) ? '---' : $row_balanza["ENCARGADO_MUESTRA"] . (($row_balanza["balanza_id_proveedorminero"] == 73) ? ' - ' . $row_balanza["ENCARGADO_MUESTRA_NOMBRES"] : '')) . '</label>';
 
 					if ($row_balanza["id_tipoingresounidad"] == 1) {
-						$html .= '    <i id="event_click_10_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 10, ' . "'" . $row_balanza["balanza_id_encargadomuestra"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						if (!$resumenBalanzaSoloLectura) {
+							$html .= '    <i id="event_click_10_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 10, ' . "'" . $row_balanza["balanza_id_encargadomuestra"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						}
 					}
 
 					$html .= '  </td>';
@@ -23945,7 +24069,9 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '		<label id="lbl_text_11_' . $row_balanza["id_CatalogoLotes"] . '">' . ((strlen($row_balanza["PRODUCTO"]) == 0) ? '---' : $row_balanza["PRODUCTO"]) . '</label>';
 
 					if ($row_balanza["id_tipoingresounidad"] == 1) {
-						$html .= '    <i id="event_click_11_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 11, ' . "'" . $row_balanza["balanza_id_producto"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						if (!$resumenBalanzaSoloLectura) {
+							$html .= '    <i id="event_click_11_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 11, ' . "'" . $row_balanza["balanza_id_producto"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						}
 					}
 
 					$html .= '  </td>';
@@ -23954,7 +24080,9 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '		<label id="lbl_text_12_' . $row_balanza["id_CatalogoLotes"] . '">' . ((strlen($row_balanza["TIPO_MINERAL"]) == 0) ? '---' : $row_balanza["TIPO_MINERAL"]) . '</label>';
 
 					if ($row_balanza["id_tipoingresounidad"] == 1) {
-						$html .= '    <i id="event_click_12_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 12, ' . "'" . $row_balanza["balanza_id_tipomineral"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						if (!$resumenBalanzaSoloLectura) {
+							$html .= '    <i id="event_click_12_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 12, ' . "'" . $row_balanza["balanza_id_tipomineral"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+						}
 					}
 
 					$html .= '  </td>';
@@ -23988,13 +24116,17 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					}
 					// balanza_is_descargado_fechahoraregistro
 					// balanza_is_descargado_usuarioregistro
-					$html .= '    <i id="event_click_15_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 15, ' . "'" . $row_balanza["LOTE_OBSERVACION"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					if (!$resumenBalanzaSoloLectura) {
+						$html .= '    <i id="event_click_15_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 15, ' . "'" . $row_balanza["LOTE_OBSERVACION"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+					}
 					$html .= '  </td>';
 
 					$html .= '  <td id="td_isdescargado_1_' . $d . '" style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
 
 					if ($row_balanza["id_tipoingresounidad"] == 1) {
-						if ($row_balanza["balanza_is_descargado"] == 1) {
+						if ($resumenBalanzaSoloLectura) {
+							$html .= ($row_balanza["balanza_is_descargado"] == 1) ? 'Sí' : 'No';
+						} else if ($row_balanza["balanza_is_descargado"] == 1) {
 							$html .= '		<u style="color: #FF5F5D; cursor: pointer;" onclick="f_ReabrirDescargado(' . $d . ", '" . $row_balanza["ccod_Lote"] . "'" . ')">Reabrir</u>';
 						} else {
 							$html .= '  	<input id="chk_isdescargado_1_' . $d . '" class="form-check-input chk_Descargado" style="transform: scale(1.5);" type="checkbox">';
@@ -24051,7 +24183,7 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 						// cargado en la sesión dentro del case 'Log_In').
 						// Se pasa "this" para que el front ubique la fila y la oculte sin recargar la lista.
 						// El id_registro que se envía es el Id de despachos_segundotramo_distribucion_lotes.
-						if ($row_balanza["id_tipoingresounidad"] == 2 && intval($row_balanza["TIENE_PESOS_DESPACHO"]) == 1 && intval($_SESSION["puede_limpiar_pesos"]) == 1) {
+						if (!$resumenBalanzaSoloLectura && $row_balanza["id_tipoingresounidad"] == 2 && intval($row_balanza["TIENE_PESOS_DESPACHO"]) == 1 && intval($_SESSION["puede_limpiar_pesos"]) == 1) {
 							$html .= '    <br>';
 							$html .= '    <button type="button" class="btn btn-sm btn-warning text-nowrap" style="font-size: 12px; font-weight: 700; padding: 2px 5px; margin-top: 4px; white-space: nowrap;" title="Limpiar los pesos de Tara y Bruto de este lote" onclick="f_LimpiarPesosLote(this, ' . intval($row_balanza["id_CatalogoLotes"]) . ')">Limpiar pesos</button>';
 						}
@@ -24073,12 +24205,16 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 
 							$html .= '    <br>';
 							$html .= '    <label id="lbl_fechainicial_' . $row_balanza["id_CatalogoLotes"] . '" style="font-size: 12px; font-weight: 400;">' . $row_balanza["tFechaInicialBalanza"] . ' ' . $row_balanza["tHoraInicialBalanza"] . '</label>';
-							$html .= '    <i id="btn_editfechainicial_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" onclick="f_EditFechaBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'inicial\', \'' . $row_balanza["tFechaInicialBalanza"] . ' ' . $row_balanza["tHoraInicialBalanza"] . '\')" title="Editar Fecha/Hora"></i>';
+							if (!$resumenBalanzaSoloLectura) {
+								$html .= '    <i id="btn_editfechainicial_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" onclick="f_EditFechaBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'inicial\', \'' . $row_balanza["tFechaInicialBalanza"] . ' ' . $row_balanza["tHoraInicialBalanza"] . '\')" title="Editar Fecha/Hora"></i>';
+							}
 						} else {
 							$html .= '    <label id="lbl_fechainicial_' . $row_balanza["id_CatalogoLotes"] . '" style="font-size: 12px; font-weight: 400; color: #dc3545;">';
 							$html .= '    	<i>Pendiente</i>';
 							$html .= '    </label>';
-							$html .= '    <i id="btn_editfechainicial_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" onclick="f_EditFechaBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'inicial\', \'\')" title="Editar Fecha/Hora"></i>';
+							if (!$resumenBalanzaSoloLectura) {
+								$html .= '    <i id="btn_editfechainicial_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" onclick="f_EditFechaBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'inicial\', \'\')" title="Editar Fecha/Hora"></i>';
+							}
 						}
 
 						$html .= '  </td>';
@@ -24094,12 +24230,16 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 
 							$html .= '    <br>';
 							$html .= '    <label id="lbl_fechafinal_' . $row_balanza["id_CatalogoLotes"] . '" style="font-size: 12px; font-weight: 400;">' . $row_balanza["dFechaFinalBalanza"] . ' ' . $row_balanza["tHoraFinalBalanza"] . '</label>';
-							$html .= '    <i id="btn_editfechafinal_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" onclick="f_EditFechaBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'final\', \'' . $row_balanza["dFechaFinalBalanza"] . ' ' . $row_balanza["tHoraFinalBalanza"] . '\')" title="Editar Fecha/Hora"></i>';
+							if (!$resumenBalanzaSoloLectura) {
+								$html .= '    <i id="btn_editfechafinal_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" onclick="f_EditFechaBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'final\', \'' . $row_balanza["dFechaFinalBalanza"] . ' ' . $row_balanza["tHoraFinalBalanza"] . '\')" title="Editar Fecha/Hora"></i>';
+							}
 						} else {
 							$html .= '    <label id="lbl_fechafinal_' . $row_balanza["id_CatalogoLotes"] . '" style="font-size: 12px; font-weight: 400; color: #dc3545;">';
 							$html .= '    	<i>Pendiente</i>';
 							$html .= '    </label>';
-							$html .= '    <i id="btn_editfechafinal_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" onclick="f_EditFechaBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'final\', \'\')" title="Editar Fecha/Hora"></i>';
+							if (!$resumenBalanzaSoloLectura) {
+								$html .= '    <i id="btn_editfechafinal_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" onclick="f_EditFechaBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'final\', \'\')" title="Editar Fecha/Hora"></i>';
+							}
 						}
 
 						$html .= '  </td>';
@@ -24114,11 +24254,15 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 							}
 
 							if ($row_balanza["id_tipoingresounidad"] == 1) {
-								$html .= '    <i id="event_click_13_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 13, ' . "'" . $row_balanza["nPeso_InicialBalanza"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+								if (!$resumenBalanzaSoloLectura) {
+									$html .= '    <i id="event_click_13_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 13, ' . "'" . $row_balanza["nPeso_InicialBalanza"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+								}
 							}
 
 							if ($row_balanza["id_tipoingresounidad"] == 2) {
-								$html .= '    <i id="event_click_16_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 16, ' . number_format($row_balanza["nPeso_FinalBalanza"] * 1000, 0, '.', '') . ", " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+								if (!$resumenBalanzaSoloLectura) {
+									$html .= '    <i id="event_click_16_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 16, ' . number_format($row_balanza["nPeso_FinalBalanza"] * 1000, 0, '.', '') . ", " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+								}
 							}
 						}
 
@@ -24134,11 +24278,15 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 							}
 
 							if ($row_balanza["id_tipoingresounidad"] == 1) {
-								$html .= '    <i id="event_click_14_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 14, ' . "'" . $row_balanza["nPeso_FinalBalanza"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+								if (!$resumenBalanzaSoloLectura) {
+									$html .= '    <i id="event_click_14_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 14, ' . "'" . $row_balanza["nPeso_FinalBalanza"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+								}
 							}
 
 							if ($row_balanza["id_tipoingresounidad"] == 2) {
-								$html .= '    <i id="event_click_17_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 17, ' . number_format($row_balanza["nPeso_InicialBalanza"] * 1000, 0, '.', '') . ", " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+								if (!$resumenBalanzaSoloLectura) {
+									$html .= '    <i id="event_click_17_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 17, ' . number_format($row_balanza["nPeso_InicialBalanza"] * 1000, 0, '.', '') . ", " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+								}
 							}
 						}
 
@@ -24162,13 +24310,17 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 								&& $row_balanza["nPeso_InicialBalanza"] !== null
 									&& $row_balanza["nPeso_FinalBalanza"] !== null
 										&& $peso_neto_actual !== null) {
-							$html .= '    <i id="event_click_19_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" title="Editar Peso Neto" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 19, ' . "'" . $peso_neto_actual . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+							if (!$resumenBalanzaSoloLectura) {
+								$html .= '    <i id="event_click_19_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" title="Editar Peso Neto" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 19, ' . "'" . $peso_neto_actual . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+							}
 						}
 
 						// Para Despacho de Mineral:
 						if ($row_balanza["TIPO_CONDICION"] == 2
 								&& ($row_balanza["TIENE_PESOS_DESPACHO"] == 1 || $peso_neto_actual !== null)) {
-							$html .= '    <i id="event_click_19_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" title="Editar Peso Neto" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 19, ' . "'" . floatval($peso_neto_actual) . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+							if (!$resumenBalanzaSoloLectura) {
+								$html .= '    <i id="event_click_19_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer; margin-left: 4px;" title="Editar Peso Neto" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 19, ' . "'" . floatval($peso_neto_actual) . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
+							}
 						}
 
 						$html .= '  </td>';
@@ -24187,7 +24339,9 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '    <label id="lbl_operador_' . $row_balanza["id_CatalogoLotes"] . '">' . ((strlen($operador_nombre) == 0) ? '---' : htmlspecialchars($operador_nombre, ENT_QUOTES, 'UTF-8')) . '</label>';
 
 					if ($row_balanza["TIPO_CONDICION"] == 1 || $row_balanza["TIPO_CONDICION"] == 2) {
-						$html .= '    <i id="event_click_operador_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" title="Editar Operador de Balanza" onclick="f_EditOperadorBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'' . htmlspecialchars($operador_usuario, ENT_QUOTES, 'UTF-8') . '\')"></i>';
+						if (!$resumenBalanzaSoloLectura) {
+							$html .= '    <i id="event_click_operador_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" title="Editar Operador de Balanza" onclick="f_EditOperadorBalanza(' . $row_balanza["id_CatalogoLotes"] . ', ' . $row_balanza["TIPO_CONDICION"] . ', \'' . htmlspecialchars($operador_usuario, ENT_QUOTES, 'UTF-8') . '\')"></i>';
+						}
 					}
 
 					$html .= '  </td>';
@@ -24197,7 +24351,12 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 						$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center; font-weight: bold;">';
 
 						if ($row_balanza["id_tipoingresounidad"] == 1 && strlen($row_balanza["cierre_prom"]) == 0) {
-							$html .= '		<input id="val_1_' . $d . '" type="number" class="form-control col-md-12 col-xs-12" style="text-align: center;" value="' . ((strlen($row_balanza["humedad_registromanual"]) == 0) ? '' : number_format($row_balanza["humedad_registromanual"], 2, '.', '')) . '" onblur="f_UpdateDatos(' . $d . ', 1)">';
+							$humedadManual = ((strlen($row_balanza["humedad_registromanual"]) == 0) ? '' : number_format($row_balanza["humedad_registromanual"], 2, '.', ''));
+							if ($resumenBalanzaSoloLectura) {
+								$html .= $humedadManual;
+							} else {
+								$html .= '		<input id="val_1_' . $d . '" type="number" class="form-control col-md-12 col-xs-12" style="text-align: center;" value="' . $humedadManual . '" onblur="f_UpdateDatos(' . $d . ', 1)">';
+							}
 						}
 
 						$html .= '  </td>';
@@ -26552,7 +26711,10 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 		$q_plantas = "SELECT Id,
 														 descripcion,
 														 IFNULL(ruc, '') AS ruc,
-														 estado
+														 estado,
+                                                         is_plantaingreso,
+                                                         is_sello_balanza_primertramo,
+                                                         imagen_sello_recepcion
 												FROM tbconfig_plantas
 											 WHERE estado <> 'X'";
 
@@ -26582,78 +26744,126 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 
 	case 'grabar_Planta':
 		$estado = 0;
+		$sello_nuevo_archivo = '';
 
-		// Recupera variables
-		$modo_grabar = $_POST["modo_grabar"];
-		$id_planta = $_POST["id_planta"];
-		$planta_ruc = $_POST["planta_ruc"];
-		$planta_descripcion = $_POST["planta_descripcion"];
-		$usuario_registro = $_SESSION["usu_usuario"];
+		if (!isset($_SESSION["usu_usuario"]) || !is_string($_SESSION["usu_usuario"]) || trim($_SESSION["usu_usuario"]) === '') {
+			echo json_encode(array('estado' => 0, 'mensaje' => 'La sesión ha expirado. Inicie sesión nuevamente.'));
+			break;
+		}
 
-		// Valida que el documento ingresado no haya sido ingresado antes
-		$q_exists = "SELECT COUNT(Id) AS _EXISTS
-											 FROM tbconfig_plantas
-											WHERE ruc = '" . $planta_ruc . "'";
+		try {
+			$modo_grabar = isset($_POST["modo_grabar"]) && is_string($_POST["modo_grabar"]) ? $_POST["modo_grabar"] : '';
+			$id_planta = isset($_POST["id_planta"]) ? filter_var($_POST["id_planta"], FILTER_VALIDATE_INT, array('options' => array('min_range' => 1))) : false;
+			$planta_ruc = isset($_POST["planta_ruc"]) && is_string($_POST["planta_ruc"]) ? trim($_POST["planta_ruc"]) : '';
+			$planta_descripcion = isset($_POST["planta_descripcion"]) && is_string($_POST["planta_descripcion"]) ? trim($_POST["planta_descripcion"]) : '';
+			$is_plantaingreso = isset($_POST["is_plantaingreso"]) && is_scalar($_POST["is_plantaingreso"]) && (string) $_POST["is_plantaingreso"] === '1' ? 1 : 0;
+			$is_sello_balanza_primertramo = null;
+			if (array_key_exists("is_sello_balanza_primertramo", $_POST)) {
+				if (!is_scalar($_POST["is_sello_balanza_primertramo"]) || !in_array((string) $_POST["is_sello_balanza_primertramo"], array('0', '1'), true)) {
+					echo json_encode(array('estado' => 0, 'mensaje' => 'La opción Sello Balanza - Primer Tramo no es válida.'));
+					break;
+				}
+				$is_sello_balanza_primertramo = intval($_POST["is_sello_balanza_primertramo"]);
+			}
+			$quitar_sello = isset($_POST["quitar_sello_recepcion"]) && is_scalar($_POST["quitar_sello_recepcion"]) && (string) $_POST["quitar_sello_recepcion"] === '1';
 
-		if ($modo_grabar == 'N') {
-			// Valida que el DNI / RUC ingresado no haya sido ingresado antes
-			if ($res_exists = mysqli_query($enlace, $q_exists)) {
-				if (mysqli_num_rows($res_exists) > 0) {
-					while ($row_exists = mysqli_fetch_array($res_exists)) {
-						if ($row_exists["_EXISTS"] > 0) {
-							$estado = 2;
+			if (!in_array($modo_grabar, array('N', 'E'), true) || ($modo_grabar === 'E' && $id_planta === false)) {
+				echo json_encode(array('estado' => 0, 'mensaje' => 'La planta indicada no es válida.'));
+				break;
+			}
+			if ($planta_ruc === '' || $planta_descripcion === '') {
+				echo json_encode(array('estado' => 0, 'mensaje' => 'Debe ingresar el RUC y la descripción de la planta.'));
+				break;
+			}
 
-							echo json_encode(array('estado' => $estado));
-							return;
-						}
+			$sello_actual = '';
+			if ($modo_grabar === 'E') {
+				$res_actual = mysqli_query($enlace, "SELECT imagen_sello_recepcion, is_sello_balanza_primertramo FROM tbconfig_plantas WHERE Id = " . intval($id_planta) . " AND estado <> 'X'");
+				if (!$res_actual) throw new RuntimeException('No se pudo consultar la planta.');
+				$row_actual = mysqli_fetch_assoc($res_actual);
+				if (!$row_actual) {
+					echo json_encode(array('estado' => 0, 'mensaje' => 'La planta indicada no existe.'));
+					break;
+				}
+				$sello_actual = isset($row_actual["imagen_sello_recepcion"]) ? $row_actual["imagen_sello_recepcion"] : '';
+				if ($is_sello_balanza_primertramo === null) $is_sello_balanza_primertramo = intval($row_actual["is_sello_balanza_primertramo"]) === 1 ? 1 : 0;
+			}
+			// Clientes anteriores sin el campo conservan la edición; las altas empiezan deshabilitadas.
+			if ($is_sello_balanza_primertramo === null) $is_sello_balanza_primertramo = 0;
+
+			$ruc_sql = mysqli_real_escape_string($enlace, $planta_ruc);
+			$q_exists = "SELECT COUNT(Id) AS _EXISTS FROM tbconfig_plantas WHERE ruc = '" . $ruc_sql . "'";
+			if ($modo_grabar === 'E') $q_exists .= " AND Id <> " . intval($id_planta);
+			$res_exists = mysqli_query($enlace, $q_exists);
+			if (!$res_exists) throw new RuntimeException('No se pudo validar el RUC.');
+			$row_exists = mysqli_fetch_assoc($res_exists);
+			if (intval($row_exists["_EXISTS"]) > 0) {
+				echo json_encode(array('estado' => 2, 'mensaje' => 'El RUC ingresado ya está registrado.'));
+				break;
+			}
+
+			$sello_recepcion = $quitar_sello ? '' : $sello_actual;
+			$sello_upload = isset($_FILES["planta_sello_recepcion"]) ? $_FILES["planta_sello_recepcion"] : null;
+			$extension_sello = '';
+			if ($sello_upload !== null) {
+				if (!is_array($sello_upload) || !isset($sello_upload["error"]) || !is_scalar($sello_upload["error"])) {
+					echo json_encode(array('estado' => 0, 'mensaje' => 'El archivo del sello no es válido.'));
+					break;
+				}
+				$error_upload = intval($sello_upload["error"]);
+				if ($error_upload !== UPLOAD_ERR_NO_FILE) {
+					if ($error_upload !== UPLOAD_ERR_OK || !isset($sello_upload["tmp_name"]) || !is_string($sello_upload["tmp_name"]) || !is_uploaded_file($sello_upload["tmp_name"])) {
+						echo json_encode(array('estado' => 0, 'mensaje' => 'No se pudo cargar el sello. Seleccione una imagen PNG o JPEG de hasta 2 MB.'));
+						break;
 					}
+					$tamano_sello = filesize($sello_upload["tmp_name"]);
+					if ($tamano_sello === false || $tamano_sello <= 0 || $tamano_sello > 2 * 1024 * 1024) {
+						echo json_encode(array('estado' => 0, 'mensaje' => 'El sello debe tener un tamaño máximo de 2 MB.'));
+						break;
+					}
+					$info_sello = @getimagesize($sello_upload["tmp_name"]);
+					if (!$info_sello || !isset($info_sello[2], $info_sello["mime"]) || !in_array($info_sello[2], array(IMAGETYPE_PNG, IMAGETYPE_JPEG), true) || !in_array($info_sello["mime"], array('image/png', 'image/jpeg'), true)) {
+						echo json_encode(array('estado' => 0, 'mensaje' => 'El sello debe ser una imagen PNG o JPEG válida.'));
+						break;
+					}
+					$extension_sello = $info_sello[2] === IMAGETYPE_PNG ? 'png' : 'jpg';
 				}
 			}
 
-			// Guardando datos
-			$q_save = "INSERT INTO tbconfig_plantas (ruc, descripcion, fechahora_registro, usuario_registro) VALUES (";
-			$q_save .= "'" . $planta_ruc . "', ";
-			$q_save .= "'" . $planta_descripcion . "', ";
-			$q_save .= "'" . $g_fecha . "', ";
-			$q_save .= "'" . $usuario_registro . "')";
-		} else {
-			// Valida que el DNI / RUC ingresado no haya sido ingresado antes
-			$q_exists .= "   AND Id <> " . $id_planta;
+			if ($is_sello_balanza_primertramo === 1 && $extension_sello === '' && ($sello_recepcion === '' || !is_file(__DIR__ . '/../' . $sello_recepcion))) {
+				echo json_encode(array('estado' => 0, 'mensaje' => 'Debe cargar el sello para habilitar Sello Balanza - Primer Tramo.'));
+				break;
+			}
 
-			if ($res_exists = mysqli_query($enlace, $q_exists)) {
-				if (mysqli_num_rows($res_exists) > 0) {
-					while ($row_exists = mysqli_fetch_array($res_exists)) {
-						if ($row_exists["_EXISTS"] > 0) {
-							$estado = 2;
-
-							echo json_encode(array('estado' => $estado));
-							return;
-						}
-					}
+			if ($extension_sello !== '') {
+				$directorio_sellos = __DIR__ . '/../images/sellos';
+				if (!is_dir($directorio_sellos) && !@mkdir($directorio_sellos, 0755, true) && !is_dir($directorio_sellos)) {
+					echo json_encode(array('estado' => 0, 'mensaje' => 'No se pudo preparar la carpeta para guardar el sello.'));
+					break;
 				}
+				$sello_recepcion = 'images/sellos/recepcion_' . bin2hex(random_bytes(16)) . '.' . $extension_sello;
+				$sello_nuevo_archivo = __DIR__ . '/../' . $sello_recepcion;
+				if (!move_uploaded_file($sello_upload["tmp_name"], $sello_nuevo_archivo)) throw new RuntimeException('No se pudo guardar el sello.');
 			}
 
-			// Guardando datos
-			$q_save = " UPDATE tbconfig_plantas";
-			$q_save .= "   SET ruc = '" . $planta_ruc . "', ";
-			$q_save .= "       descripcion = '" . $planta_descripcion . "'";
-			$q_save .= " WHERE Id = " . $id_planta;
-		}
-
-		$estado = 0;
-
-		// Grabando datos
-		if ($res_exists = mysqli_query($enlace, $q_save)) {
-			$estado = 1;
-
-			if ($modo_grabar == 'N') {
-				$id_planta = mysqli_insert_id($enlace);
+			$descripcion_sql = mysqli_real_escape_string($enlace, $planta_descripcion);
+			$sello_sql = $sello_recepcion === '' ? 'NULL' : "'" . mysqli_real_escape_string($enlace, $sello_recepcion) . "'";
+			if ($modo_grabar === 'N') {
+				$q_save = "INSERT INTO tbconfig_plantas (ruc, descripcion, is_plantaingreso, is_sello_balanza_primertramo, imagen_sello_recepcion, fechahora_registro, usuario_registro) VALUES (";
+				$q_save .= "'" . $ruc_sql . "', '" . $descripcion_sql . "', " . $is_plantaingreso . ", " . $is_sello_balanza_primertramo . ", " . $sello_sql . ", ";
+				$q_save .= "'" . mysqli_real_escape_string($enlace, $g_fecha) . "', '" . mysqli_real_escape_string($enlace, $_SESSION["usu_usuario"]) . "')";
+			} else {
+				$q_save = "UPDATE tbconfig_plantas SET ruc = '" . $ruc_sql . "', descripcion = '" . $descripcion_sql . "', ";
+				$q_save .= "is_plantaingreso = " . $is_plantaingreso . ", is_sello_balanza_primertramo = " . $is_sello_balanza_primertramo . ", imagen_sello_recepcion = " . $sello_sql . " WHERE Id = " . intval($id_planta);
 			}
-		} else {
-			$estado = 0;
+			if (!mysqli_query($enlace, $q_save)) throw new RuntimeException('No se pudo guardar la planta.');
+			if ($modo_grabar === 'N') $id_planta = mysqli_insert_id($enlace);
+			echo json_encode(array('estado' => 1, 'id_planta' => intval($id_planta), 'is_sello_balanza_primertramo' => $is_sello_balanza_primertramo, 'imagen_sello_recepcion' => $sello_recepcion));
+		} catch (Throwable $error) {
+			// Únicamente se limpia la copia nueva; nunca se eliminan sellos existentes.
+			if ($sello_nuevo_archivo !== '' && is_file($sello_nuevo_archivo)) @unlink($sello_nuevo_archivo);
+			echo json_encode(array('estado' => 0, 'mensaje' => 'No se pudo guardar la planta o su sello de recepción. Intente nuevamente.'));
 		}
-
-		echo json_encode(array('estado' => $estado, 'id_planta' => $id_planta));
 
 		break;
 
@@ -29847,6 +30057,11 @@ case 'confirmar_ProgramacionLote_AddLote':
 		}
 
 		if ($item == 18) {
+			if (!f_PlantaIngresoHabilitada($enlace, $valor)) {
+				echo json_encode(array('estado' => 0, 'mensaje' => 'Debe seleccionar una planta de ingreso activa y habilitada.'));
+				break;
+			}
+			$valor = intval($valor);
 			$campo = 'L.balanza_id_planta';
 			$is_tablalotes = 1;
 		}
@@ -30885,7 +31100,7 @@ case 'confirmar_ProgramacionLote_AddLote':
 		$d = 1;
 
 		// Recuperando parámetros
-		$id_registro = mysqli_real_escape_string($enlace, $_POST["id_registro"]);
+		$id_registro = isset($_POST["id_registro"]) ? intval($_POST["id_registro"]) : 0;
 
 		// Obtiene datos
 		$html = '<option selected value="">Elija una opción...</option>';
@@ -30893,14 +31108,16 @@ case 'confirmar_ProgramacionLote_AddLote':
 		$q_datos = "SELECT Id,
 													 IFNULL(nombre_comercial, descripcion) AS PLANTA
 											FROM tbconfig_plantas
-										 WHERE estado = 'A'";
+										 WHERE estado = 'A'
+                                             AND is_plantaingreso = 1
+                                          ORDER BY PLANTA";
 
 		if ($res_datos = mysqli_query($enlace, $q_datos)) {
 			if (mysqli_num_rows($res_datos) > 0) {
 				$estado = 1;
 
 				while ($row_datos = mysqli_fetch_array($res_datos)) {
-					$html .= '<option value="' . $row_datos["Id"] . '" ' . (($id_registro == $row_datos["Id"]) ? 'selected' : '') . '>' . $row_datos["PLANTA"] . '</option>';
+					$html .= '<option value="' . $row_datos["Id"] . '" ' . (($id_registro == $row_datos["Id"]) ? 'selected' : '') . '>' . htmlspecialchars($row_datos["PLANTA"], ENT_QUOTES, 'UTF-8') . '</option>';
 				}
 			}
 		}

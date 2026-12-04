@@ -1,6 +1,7 @@
 <?php
 
 	session_start();
+	$resumenBalanzaSoloLectura = (int) ($_SESSION["cod_rol"] ?? 0) === 24;
 
 	include('cnx/cnx.php');
 	include('global/variables.php');
@@ -262,11 +263,13 @@
 										</div>
 									</div>
 
+									<?php if (!$resumenBalanzaSoloLectura): ?>
 									<div class="col-md-2 col-sm-2 col-xs-2" style="text-align: right;">
 										<button type="button" class="btn btn-danger" style="font-size: 14px;" onclick="f_ConfirmarDescarga();">
 											Confirmar Descarga
 										</button>
 									</div>
+									<?php endif; ?>
 								</div>
 
 								<div style="padding-left: 20px; padding-right: 20px; margin-top: -30px;">
@@ -397,7 +400,9 @@
 
 					        			<th style="text-align: center; border: solid; border-width: 1px; background-color: #37393c; border-color: #ffffff; color: #ffffff; vertical-align: middle; min-width: 40px; background-color: #FF5F5D;">
 					        				Sel.<br>
+													<?php if (!$resumenBalanzaSoloLectura): ?>
 													<input id="th_ChkDescargado" class="form-check-input" type="checkbox" style="margin-top: 5px; transform: scale(1.5);" onchange="f_SelectChkCierre();">
+													<?php endif; ?>
 					        			</th>
 
 					        			<th style="text-align: center; border: solid; border-width: 1px; background-color: #37393c; border-color: #ffffff; color: #ffffff; vertical-align: middle; min-width: 100px; background-color: #FF5F5D;">
@@ -467,6 +472,7 @@
 		</div>
 
 		<!-- Ventanas modales -->
+		<?php if (!$resumenBalanzaSoloLectura): ?>
 		<div class="modal fade" id="modal_addrecepcion" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_addrecepcionLabel" aria-hidden="true">
 		  <div class="modal-dialog">
 		    <div class="modal-content">
@@ -1034,6 +1040,7 @@
 		    </div>
 		  </div>
 		</div>
+		<?php endif; ?>
 
 		<div class="modal fade" id="modal_showinfo" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_showinfoLabel" aria-hidden="true">
 		  <div class="modal-dialog">
@@ -1276,6 +1283,7 @@
 		  </div>
 		</div>
 
+		<?php if (!$resumenBalanzaSoloLectura): ?>
 		<div class="modal fade" id="modal_registrosalida" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_registrosalidaLabel" aria-hidden="true">
 		  <div class="modal-dialog">
 		    <div id="modal_registrosalida_content" class="modal-content" style="margin-top: 100px;">
@@ -1392,6 +1400,7 @@
 		    </div>
 		  </div>
 		</div>
+		<?php endif; ?>
 
 		<div class="modal fade" id="modal_showdocumentoacompanante" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_showdocumentoacompananteLabel" aria-hidden="true">
 		  <div class="modal-dialog modal-lg">
@@ -1444,6 +1453,7 @@
 		  </div>
 		</div>
 
+		<?php if (!$resumenBalanzaSoloLectura): ?>
 		<div class="modal fade" id="modal_editinfo" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_editinfoLabel" aria-hidden="true">
 		  <div class="modal-dialog">
 		    <div id="modal_editinfo_content" class="modal-content" style="margin-top: 250px;">
@@ -1558,6 +1568,7 @@
 		    </div>
 		  </div>
 		</div>
+		<?php endif; ?>
 
 		<!-- Modal: Ver Historial de Cambios (Timeline) -->
 		<div class="modal fade" id="modal_verLogCambios" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_verLogCambiosLabel" aria-hidden="true">
@@ -1643,14 +1654,16 @@
 				// Carga Filtros
 					f_LoadFiltros();
 
-				// Cargando listas generales
-					f_LoadListaTransportistas(0);
-					f_LoadListaConductores();
-					f_LoadListaTipoCarga();
-					f_LoadListaZonaOrigen();
+				<?php if (!$resumenBalanzaSoloLectura): ?>
+					// Cargando listas generales
+						f_LoadListaTransportistas(0);
+						f_LoadListaConductores();
+						f_LoadListaTipoCarga();
+						f_LoadListaZonaOrigen();
 
-				// Setea el campo de Placa 2 (Carreta)
-					f_TieneCarreta();
+					// Setea el campo de Placa 2 (Carreta)
+						f_TieneCarreta();
+				<?php endif; ?>
 
 				// Inicializa visibilidad del filtro de Planta / Empresitas según Condición de Ingreso
 					f_ShowFiltroPlanta();

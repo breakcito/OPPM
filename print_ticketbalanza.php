@@ -559,7 +559,7 @@ $html = '<!DOCTYPE html>
 						    </head>
 
 						    <body style="width: 100%; padding: 0px; text-align: center;">
-						    	<div style="width: 100%; margin-left: 0px; margin-top: ' . (($_SESSION['cod_rol'] != 4) ? '50px' : '0px') . ' margin-right: 0px;">
+						    	<div id="ticket-contenido" style="width: 100%; margin-left: 0px; margin-top: ' . (($_SESSION['cod_rol'] != 4) ? '50px' : '0px') . ' margin-right: 0px;">
 										<div class="row" style="text-align: center;">
 											<img src="' . $ruta_images . 'logo_oppm.png" width="130mm"/>
 										</div>
@@ -768,6 +768,21 @@ $html .= '			<div class="row" style="margin-top: -5px; margin-left: 10px; text-a
 
 										';
 
+// El cierre del ticket se mantiene unido y solo imprime el sello OPPM.
+$html .= '<div style="page-break-inside: avoid;">';
+$sello_balanza_alto_px = 85;
+$espacio_segundo_sello_px = $sello_balanza_alto_px * 2 + 20;
+$sello_balanza_ruta = __DIR__ . '/images/sellos/sello_balanza.jpeg';
+if (is_readable($sello_balanza_ruta)) {
+	$sello_balanza_src = 'data:image/jpeg;base64,' . base64_encode(file_get_contents($sello_balanza_ruta));
+	$html .= '<div style="margin-top: -5px; text-align: center;">---------------------------------------------------------</div>';
+	$html .= '<div style="margin-top: 3px; padding-left: 25px; text-align: left;"><img src="' . $sello_balanza_src . '" style="width: ' . $sello_balanza_alto_px . 'px; height: auto;" alt="Sello de balanza OPPM" /></div>';
+}
+$html .= '<div style="height: ' . $espacio_segundo_sello_px . 'px;"></div>';
+// Una marca al final ayuda a conservar el espacio en impresoras que recortan el blanco.
+$html .= '<div style="padding-top: 0.5cm;"><div style="width: 12px; height: 11px; margin: 0 auto; border-bottom: 1px solid #000;"></div></div>';
+$html .= '</div>';
+
 $html .= '			
 								</div>
 							</body>
@@ -784,10 +799,11 @@ $document->loadHtml($html, 'UTF-8');
 if ($_SESSION['cod_rol'] == 4) {
 	$document->setPaper(array(0, 0, 190, 6000));
 } else {
-	$document->setPaper(array(0, 0, 190, 700));
+	$document->setPaper(array(0, 0, 190, 700 + $espacio_segundo_sello_px * 72 / 96));
 }
 
 $document->render();
+
 $document->stream("Recibo - Ticket " . $ticket_balanza, array('Attachment' => 0));
 
 ?>

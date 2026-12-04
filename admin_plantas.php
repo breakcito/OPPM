@@ -32,6 +32,53 @@
 		<link href="libs/select2/dist/css/select2.min.css" rel="stylesheet">
 
 		<title><?php echo $nom_app; ?> | Administración de Plantas</title>
+    <style>
+      #modal_addplanta .planta-switch {
+        width: 34px;
+        height: 18px;
+        margin-top: 0;
+        cursor: pointer;
+        border-color: #8595a7;
+      }
+      #modal_addplanta .planta-switch:checked {
+        background-color: #1266ae;
+        border-color: #1266ae;
+      }
+      #modal_addplanta .planta-sellos {
+        margin: 8px 5px 0;
+        border: 1px solid #d9e2ed;
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      #modal_addplanta .planta-sellos-titulo {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 9px;
+        background: linear-gradient(110deg, #07508e, #1977b8);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      #modal_addplanta .planta-sellos-titulo i { font-size: 13px; }
+      #modal_addplanta .planta-sellos-cuerpo { padding: 8px 10px; }
+      #modal_addplanta .planta-sellos-opcion {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 22px;
+        padding-left: 0;
+      }
+      #modal_addplanta .planta-sellos-opcion .planta-switch { float: none; margin-left: 0; }
+      #modal_addplanta .planta-sellos-opcion label { font-size: 13px; white-space: nowrap; cursor: pointer; }
+      #modal_addplanta #planta_sello_panel {
+        margin-top: 7px;
+        padding-top: 7px;
+        border-top: 1px solid #e1e7ee;
+        font-size: 12px;
+      }
+      #modal_addplanta #planta_sello_recepcion { font-size: 12px; }
+    </style>
 
 		<script type="text/javascript">
 
@@ -138,6 +185,10 @@
 				        			</th>
 
 				        			<th style="text-align: center; border: solid; border-width: 1px; background-color: #37393c; border-color: #ffffff; color: #ffffff; vertical-align: middle;">
+				        				Planta de ingreso
+				        			</th>
+
+				        			<th style="text-align: center; border: solid; border-width: 1px; background-color: #37393c; border-color: #ffffff; color: #ffffff; vertical-align: middle;">
 				        				Estado
 				        			</th>
 
@@ -198,6 +249,40 @@
 								<textarea id="planta_descripcion" type="text" class="form-control col-md-12 col-xs-12" rows="2"></textarea>
 							</div>
 						</div>
+		        <div class="row align-items-center" style="padding: 5px;">
+		          <div class="col-md-4 col-sm-4 col-xs-4" style="padding: 5px;">
+		            <label for="planta_is_plantaingreso">Planta de ingreso:</label>
+		          </div>
+		          <div class="col-md-8 col-sm-8 col-xs-8">
+		            <div class="form-check form-switch mb-0">
+		              <input id="planta_is_plantaingreso" type="checkbox" class="form-check-input planta-switch" role="switch" value="1">
+		            </div>
+		          </div>
+		        </div>
+          <section class="planta-sellos" aria-labelledby="planta_sellos_titulo">
+            <div id="planta_sellos_titulo" class="planta-sellos-titulo">
+              <i class="bi bi-patch-check" aria-hidden="true"></i>
+              <span>Sellos de balanza</span>
+            </div>
+            <div class="planta-sellos-cuerpo">
+              <div class="form-check form-switch planta-sellos-opcion mb-0">
+                <input id="planta_is_sello_balanza_primertramo" type="checkbox" class="form-check-input planta-switch" role="switch" value="1" onchange="f_MostrarPanelSelloPlanta();">
+                <label class="form-check-label" for="planta_is_sello_balanza_primertramo">Balanza - 1er Tramo</label>
+              </div>
+              <div id="planta_sello_panel" style="display: none;">
+                <label for="planta_sello_recepcion" class="mb-1">Sello de recepci&oacute;n:</label>
+                <input id="planta_sello_recepcion" type="file" class="form-control form-control-sm" accept="image/png,image/jpeg,.png,.jpg,.jpeg" onchange="f_CambiarSelloPlanta();">
+                <small class="text-muted" style="font-size: 11px;">PNG o JPG, m&aacute;ximo 2 MB.</small>
+                <div class="mt-2">
+                  <img id="planta_sello_preview" alt="Sello de recepci&oacute;n" class="img-thumbnail" style="display: none; max-width: 150px; max-height: 82px; object-fit: contain;">
+                  <div id="planta_quitar_sello_wrap" class="form-check mt-1" style="display: none;">
+                    <input id="planta_quitar_sello" type="checkbox" class="form-check-input" onchange="f_QuitarSelloPlanta();">
+                    <label class="form-check-label" for="planta_quitar_sello" style="font-size: 12px;">Quitar sello actual</label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
 		      </div>
 
 		      <input id="hd_idplanta" type="hidden">
@@ -205,7 +290,7 @@
 
 		      <div class="modal-footer">
 		        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
-		        <button type="button" class="btn btn-primary" onclick="f_GrabarPlanta();">Grabar</button>
+		        <button id="btn_grabarplanta" type="button" class="btn btn-primary" onclick="f_GrabarPlanta();">Grabar</button>
 		      </div>
 		    </div>
 		  </div>
@@ -336,6 +421,10 @@
 
 		<!-- Funciones Principales -->
 		<script type="text/javascript">
+      var plantasEdicion = {};
+      var plantaSelloActual = '';
+      var plantaSelloPreviewUrl = null;
+
 			function f_LoadResultados(){
         var _html = '';
         var d = 1;
@@ -353,6 +442,7 @@
         var arr_descuentos = '';
         var c = 0;
 
+        plantasEdicion = {};
         $("#tbl_detalle").html('');
 
         f_LoadingResumen(1);
@@ -361,6 +451,7 @@
           function( data ) {
             if(data.estado == 1){
               $.each( data.res, function( key, val ) {
+                plantasEdicion[parseInt(val.Id, 10)] = val;
                 _html += '<tr style="cursor: pointer; font-size: 14px;">';
 
                 _html += '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: right">' + d;
@@ -372,6 +463,10 @@
 
                 _html += '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
                 _html += '      ' + val.descripcion;
+                _html += '  </td>';
+
+                _html += '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
+                _html += '    <span class="badge ' + ((parseInt(val.is_plantaingreso, 10) === 1) ? 'bg-primary' : 'bg-secondary') + '" style="font-size: 11px; font-weight: normal;">' + ((parseInt(val.is_plantaingreso, 10) === 1) ? 'S&iacute;' : 'No') + '</span>';
                 _html += '  </td>';
 
                 // Setea el Estado del registro
@@ -397,7 +492,7 @@
                 // Agregando acciones
                   _html += '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: left;">';
 
-                  _html += '      <a class="success" href="javascript: f_AdminPlantas(' + d + ', ' + val.Id + ", '" + val.descripcion	+ "', '" + val.ruc + "'" + ')"><i class="bi bi-pencil-square"></i>';
+                  _html += '      <a class="success" href="javascript: f_EditarPlanta(' + parseInt(val.Id, 10) + ')"><i class="bi bi-pencil-square"></i>';
                   _html += '          <font style="color: #337ab7;"> Editar</font>';
                   _html += '      </a>';
 
@@ -439,11 +534,17 @@
           }, "json");
     	};
 
-    	function f_AdminPlantas(_item, _id_planta, _descripcion, _ruc){
+    	function f_EditarPlanta(_id_planta){
+        var planta = plantasEdicion[_id_planta];
+        if (!planta) return;
+        f_AdminPlantas(1, planta.Id, planta.descripcion, planta.ruc, planta.is_plantaingreso, planta.imagen_sello_recepcion, planta.is_sello_balanza_primertramo);
+      }
+
+      function f_AdminPlantas(_item, _id_planta, _descripcion, _ruc, _is_plantaingreso, _imagen_sello_recepcion, _is_sello_balanza_primertramo){
     		// Definiendo título de ventana e Inicilizando controles de tipo texto
           if (_item != 'x'){
             tipo = "E";
-            titulo = 'Editar Planta: "<b>' + _descripcion + '</b>"';
+            titulo = 'Editar Planta: "' + _descripcion + '"';
 	        }
 	        else{
             tipo = "N";
@@ -451,29 +552,107 @@
 	        }
 
 		    // Colocando el título a la pantalla
-	        $("#modal_addplantaLabel").html(titulo);
+	        $("#modal_addplantaLabel").text(titulo);
 
 		    // Identificando el tipo de grabación
 	        $("#hd_modograbar").val(tipo);
 
 		    // Cargando datos
+	        f_InicializarSelloPlanta((tipo === 'N') ? '' : _imagen_sello_recepcion);
 	        f_OpenModal('modal_addplanta');
 
 	        if (tipo != 'N'){
             $("#hd_idplanta").val(_id_planta);
             $("#planta_descripcion").val(f_CleanInjection(_descripcion));
 		        $("#planta_ruc").val(f_CleanInjection(_ruc));
+		        $("#planta_is_plantaingreso").prop('checked', parseInt(_is_plantaingreso, 10) === 1);
+            $("#planta_is_sello_balanza_primertramo").prop('checked', parseInt(_is_sello_balanza_primertramo, 10) === 1);
 			    }
 			    else{
 			    	$("#hd_idplanta").val(0);
 		        $("#planta_descripcion").val('');
 		        $("#planta_ruc").val('');
+		        $("#planta_is_plantaingreso").prop('checked', false);
+            $("#planta_is_sello_balanza_primertramo").prop('checked', false);
 		   		}
+          f_MostrarPanelSelloPlanta();
     	}
 		</script>
 
 		<!-- Funciones Secundarias -->
 		<script type="text/javascript">
+      function f_MostrarPanelSelloPlanta(){
+        $("#planta_sello_panel").toggle($("#planta_is_sello_balanza_primertramo").is(':checked'));
+      }
+
+      function f_LiberarSelloPreview(){
+        if (plantaSelloPreviewUrl) {
+          URL.revokeObjectURL(plantaSelloPreviewUrl);
+          plantaSelloPreviewUrl = null;
+        }
+      }
+
+      function f_MostrarSelloPlanta(_ruta){
+        var preview = $("#planta_sello_preview");
+        if (_ruta) {
+          preview.attr('src', _ruta).show();
+        } else {
+          preview.removeAttr('src').hide();
+        }
+      }
+
+      function f_InicializarSelloPlanta(_ruta){
+        f_LiberarSelloPreview();
+        plantaSelloActual = (typeof _ruta === 'string' && /^images\/sellos\/[^/?#]+\.(png|jpe?g)$/i.test(_ruta) && _ruta.indexOf('..') === -1) ? _ruta : '';
+        $("#planta_sello_recepcion").val('');
+        $("#planta_quitar_sello").prop('checked', false);
+        $("#planta_quitar_sello_wrap").toggle(!!plantaSelloActual);
+        f_MostrarSelloPlanta(plantaSelloActual);
+      }
+
+      function f_ValidarSelloPlanta(_archivo){
+        if (!_archivo) return '';
+        if (!/\.(png|jpe?g)$/i.test(_archivo.name) || (_archivo.type && _archivo.type !== 'image/png' && _archivo.type !== 'image/jpeg')) {
+          return 'El sello debe ser una imagen PNG o JPG.';
+        }
+        if (_archivo.size <= 0 || _archivo.size > 2 * 1024 * 1024) {
+          return 'El sello debe tener un tamaño mayor a cero y no superar los 2 MB.';
+        }
+        return '';
+      }
+
+      function f_CambiarSelloPlanta(){
+        var archivo = $("#planta_sello_recepcion")[0].files[0];
+        var error = f_ValidarSelloPlanta(archivo);
+        f_LiberarSelloPreview();
+        if (error) {
+          $("#planta_sello_recepcion").val('');
+          alert(error);
+          archivo = null;
+        }
+        if (archivo) {
+          $("#planta_quitar_sello").prop('checked', false);
+          plantaSelloPreviewUrl = URL.createObjectURL(archivo);
+          f_MostrarSelloPlanta(plantaSelloPreviewUrl);
+        } else {
+          f_MostrarSelloPlanta($("#planta_quitar_sello").is(':checked') ? '' : plantaSelloActual);
+        }
+      }
+
+      function f_QuitarSelloPlanta(){
+        if ($("#planta_quitar_sello").is(':checked')) {
+          $("#planta_sello_recepcion").val('');
+          f_LiberarSelloPreview();
+          f_MostrarSelloPlanta('');
+        } else {
+          f_MostrarSelloPlanta(plantaSelloPreviewUrl || plantaSelloActual);
+        }
+      }
+
+      $('#modal_addplanta').on('hidden.bs.modal', function(){
+        f_InicializarSelloPlanta('');
+      });
+
 			function f_GetInfoCliente(){
 				var documento = $("#planta_ruc").val();
 				var arr_response = '';
@@ -624,6 +803,8 @@
 
             var planta_ruc = f_CleanInjection($("#planta_ruc").val());
             var planta_descripcion = f_CleanInjection($("#planta_descripcion").val());
+            var is_plantaingreso = $("#planta_is_plantaingreso").is(':checked') ? 1 : 0;
+            var is_sello_balanza_primertramo = $("#planta_is_sello_balanza_primertramo").is(':checked') ? 1 : 0;
 
           // Validando datos
             if (planta_ruc == null){
@@ -648,26 +829,54 @@
               return;
             }
 
-          // Grabando Datos
-            $.post( "apis/backend.php", { accion: "grabar_Planta", modo_grabar: modo_grabar, id_planta: id_planta, planta_ruc: planta_ruc, planta_descripcion: planta_descripcion },
-              function( data ) {
-                if (data.estado == 2){
-                  alert("El RUC ingresado ya fue registrado anteriormente.\nPor favor verificar.");
+          var archivo_sello = $("#planta_sello_recepcion")[0].files[0];
+          var error_sello = f_ValidarSelloPlanta(archivo_sello);
+          if (error_sello) {
+            alert(error_sello);
+            return;
+          }
 
-                  return;
-                }
-                else{
-                  if(data.estado == 1){
-                  	f_LoadResultados();
+          if (is_sello_balanza_primertramo === 1 && !archivo_sello && (!plantaSelloActual || $("#planta_quitar_sello").is(':checked'))) {
+            alert('Debe registrar el sello de recepción para Balanza - 1er Tramo.');
+            $("#planta_sello_recepcion").focus();
+            return;
+          }
 
-                  	f_cerrarModal('modal_addplanta');
-                  }
-                  else{
-                    alert("Ocurrió un error al momento de grabar la Planta");
-                  }
-                }
+          var formulario = new FormData();
+          formulario.append('accion', 'grabar_Planta');
+          formulario.append('modo_grabar', modo_grabar);
+          formulario.append('id_planta', id_planta);
+          formulario.append('planta_ruc', planta_ruc);
+          formulario.append('planta_descripcion', planta_descripcion);
+          formulario.append('is_plantaingreso', is_plantaingreso);
+          formulario.append('is_sello_balanza_primertramo', is_sello_balanza_primertramo);
+          formulario.append('quitar_sello_recepcion', $("#planta_quitar_sello").is(':checked') ? 1 : 0);
+          if (archivo_sello) formulario.append('planta_sello_recepcion', archivo_sello);
 
-              }, "json");
+          $("#btn_grabarplanta").prop('disabled', true);
+          $.ajax({
+            url: 'apis/backend.php',
+            type: 'POST',
+            data: formulario,
+            dataType: 'json',
+            contentType: false,
+            processData: false,
+            success: function(data){
+              if (data.estado == 1) {
+                f_LoadResultados();
+                f_cerrarModal('modal_addplanta');
+              } else {
+                alert(data.mensaje || ((data.estado == 2) ? 'El RUC ingresado ya fue registrado anteriormente. Por favor verificar.' : 'Ocurri\u00f3 un error al momento de grabar la Planta.'));
+              }
+            },
+            error: function(xhr){
+              var respuesta = xhr.responseJSON || {};
+              alert(respuesta.mensaje || 'No se pudo guardar la planta. Vuelva a intentarlo.');
+            },
+            complete: function(){
+              $("#btn_grabarplanta").prop('disabled', false);
+            }
+          });
 				}
 
 			// Cambiar estado de registros

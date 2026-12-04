@@ -817,6 +817,18 @@
           </div>
           <div class="modal-body">
             <div style="border: solid; border-width: 1px; border-color: #E6E9ED; border-radius: 7px; padding: 5px; margin-bottom: 5px;">
+              <div id="div_lote_plantaingreso" class="d-flex" style="padding: 5px;">
+                <div class="col-md-4 col-sm-4 col-xs-12" style="padding: 5px;">
+                  <label for="lote_plantaingreso">Planta de ingreso: <span class="text-danger">*</span></label>
+                </div>
+
+                <div class="col-md-8 col-sm-8 col-xs-12">
+                  <select id="lote_plantaingreso" class="form-select" data-placeholder="Elija una opción..." required aria-required="true">
+                    <option value="">Elija una opción...</option>
+                  </select>
+                </div>
+              </div>
+
               <div class="d-flex" style="padding: 5px;">
                 <div class="col-md-4 col-sm-4 col-xs-12" style="padding: 5px;">
                   Tipo Carga:
@@ -1371,7 +1383,7 @@
         dropdownParent: $('#modal_unidadvalidacion')
       });
 
-      $('#lote_tipocarga, #lote_zonaorigen, #lote_proveedorminero, #lote_producto, #lote_tipomaterial').select2({
+      $('#lote_plantaingreso, #lote_tipocarga, #lote_zonaorigen, #lote_proveedorminero, #lote_producto, #lote_tipomaterial').select2({
         theme: "bootstrap-5",
         width: $( this ).data( 'width' ) ? $( this ).data( 'width' ) : $( this ).hasClass( 'w-100' ) ? '100%' : 'style',
         placeholder: $( this ).data( 'placeholder' ),
@@ -1935,7 +1947,34 @@
             }, "json");
       }
 
+      var _aperturaGestionLotes = 0;
+
+      function f_LoadListaPlantasIngreso(_apertura){
+        $("#lote_plantaingreso").html('<option value="">Cargando plantas...</option>').prop('disabled', true).trigger('change');
+        $("#btn_confirmarlote").prop('disabled', true);
+
+        $.post("apis/backend.php", { accion: "get_ResumenBalanza_ListaPlantasIngreso", id_registro: 0 }, function(data){
+          if (_apertura !== _aperturaGestionLotes || $("#hd_ispesoinicial").val() != 1) return;
+
+          if (data.estado == 1 && typeof data.html === 'string'){
+            $("#lote_plantaingreso").html(data.html).val('').prop('disabled', false).trigger('change');
+            $("#btn_confirmarlote").prop('disabled', false);
+          }
+          else{
+            $("#lote_plantaingreso").html('<option value="">No hay plantas de ingreso habilitadas</option>').trigger('change');
+          }
+        }, "json").fail(function(){
+          if (_apertura !== _aperturaGestionLotes || $("#hd_ispesoinicial").val() != 1) return;
+
+          $("#lote_plantaingreso").html('<option value="">No se pudo cargar la lista de plantas</option>').trigger('change');
+          alert("No se pudo cargar la lista de plantas de ingreso. Cierre el formulario e intente nuevamente.");
+        });
+      }
+
       function f_GestionLotes(_id_ingreso, _id_lote, _placa, _is_pesoinicial, _peso_inicial, _pesoinicial_observacion, _cod_aum, _num_ticket, balanza_id_tipocarga, balanza_id_zonaorigen, balanza_id_proveedorminero, balanza_id_encargadomuestra, balanza_id_producto, balanza_id_tipomineral, balanza_observacion, _serie_guia_remitente, _numero_guia_remitente, _serie_guia_transportista, _numero_guia_transportista){
+        // Cada apertura descarta respuestas de plantas de un lote anterior.
+          _aperturaGestionLotes ++;
+
         // MAX: Resetear contador de listas AJAX cargadas para esta apertura del modal
           _listasCargadas = 0;
 
@@ -1953,6 +1992,9 @@
           $("#hd_ingreso").val(_id_ingreso);
           $("#hd_idlote").val(_id_lote);
           $("#hd_ispesoinicial").val(_is_pesoinicial);
+
+          $("#lote_plantaingreso").val('').prop('disabled', true).prop('required', _is_pesoinicial == 1).attr('aria-required', _is_pesoinicial == 1 ? 'true' : 'false').trigger('change');
+          $("#div_lote_plantaingreso").toggleClass('d-flex', _is_pesoinicial == 1).toggle(_is_pesoinicial == 1);
 
         // Cargando Listas
           if (_is_pesoinicial == 1){
@@ -2080,6 +2122,10 @@
             $("#div_pesobruto").show();
             $("#div_tara").show();
             $("#div_pesoneto").show();
+          }
+
+          if (_is_pesoinicial == 1){
+            f_LoadListaPlantasIngreso(_aperturaGestionLotes);
           }
 
           f_getPeso(1);
@@ -3012,6 +3058,7 @@
           var _peso_inicial = $("#lote_pesoinicial").val();
           var _peso_final = $("#lote_pesofinal").val();
 
+          var _plantaingreso = _is_pesoinicial == 1 ? $("#lote_plantaingreso").val() : '';
           var _tipocarga = $("#lote_tipocarga").val();
           var _zonaorigen = $("#lote_zonaorigen").val();
           var _proveedorminero = $("#lote_proveedorminero").val();
@@ -3030,6 +3077,12 @@
 
         // Validando datos
           if (_is_pesoinicial == 1){
+            if (!/^[1-9][0-9]*$/.test(_plantaingreso || '') || $("#lote_plantaingreso").prop('disabled')){
+              alert("Debe seleccionar la planta de ingreso.");
+              $("#lote_plantaingreso").select2('open');
+              return;
+            }
+
             if (_peso_inicial <= 0){
               alert("El Peso Inicial no es válido.");
 
@@ -3079,7 +3132,7 @@
           var _ticketWin = window.open('about:blank', '_blank');
 
         // Guardando datos
-          $.post( "apis/backend.php", { accion: "grabar_GestionLotes", id_ingreso: _id_ingreso, id_lote: _id_lote, is_pesoinicial: _is_pesoinicial, peso_inicial: _peso_inicial, peso_final: _peso_final, tipocarga: _tipocarga, zonaorigen: _zonaorigen, proveedorminero: _proveedorminero, encargado: _encargado, producto: _producto, tipomaterial: _tipomaterial, observacion: _observacion, serie_guia_remitente: _serie_guia_remitente, numero_guia_remitente: _numero_guia_remitente, serie_guia_transportista: _serie_guia_transportista, numero_guia_transportista: _numero_guia_transportista }, 
+          $.post( "apis/backend.php", { accion: "grabar_GestionLotes", id_ingreso: _id_ingreso, id_lote: _id_lote, is_pesoinicial: _is_pesoinicial, peso_inicial: _peso_inicial, peso_final: _peso_final, plantaingreso: _plantaingreso, tipocarga: _tipocarga, zonaorigen: _zonaorigen, proveedorminero: _proveedorminero, encargado: _encargado, producto: _producto, tipomaterial: _tipomaterial, observacion: _observacion, serie_guia_remitente: _serie_guia_remitente, numero_guia_remitente: _numero_guia_remitente, serie_guia_transportista: _serie_guia_transportista, numero_guia_transportista: _numero_guia_transportista }, 
             function( data ) {
               if(data.estado == 1){
                 // Imprimir el Ticket (tanto en Peso Inicial como en Peso Final)
@@ -3097,6 +3150,7 @@
               }
               else{
                 if (_ticketWin) _ticketWin.close();
+                alert(data.mensaje || "No se pudo registrar el lote. Verifique los datos e intente nuevamente.");
               }
 
             }, "json");

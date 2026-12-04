@@ -12,6 +12,115 @@
 ?>
 
 <script type="text/javascript">
+// Select2: coordenadas visuales y zoom. Compartido por las versiones 4.0 y 4.1.
+(function ($) {
+	if (!$) return;
+
+	function corregirPosicionSelect2() {
+		if (!$.fn.select2 || !$.fn.select2.amd) return;
+		var AttachBody;
+		try {
+			AttachBody = $.fn.select2.amd.require('select2/dropdown/attachBody');
+		} catch (error) {
+			return;
+		}
+		var adapter = AttachBody.prototype;
+		if (adapter._oppmZoomCorregido) return;
+		var posicionOriginal = adapter._positionDropdown;
+		var anchoOriginal = adapter._resizeDropdown;
+		var eventosOriginales = adapter.bind;
+
+		adapter.bind = function () {
+			eventosOriginales.apply(this, arguments);
+			var instancia = this;
+			var pendiente = false;
+			function actualizarSeleccion() {
+				var wrapper = instancia.$dropdownContainer[0];
+				if (pendiente || !document.documentElement.contains(wrapper)) return;
+				pendiente = true;
+				// En 4.0 los tags pueden cambiar el alto después del evento select.
+				window.requestAnimationFrame(function () {
+					pendiente = false;
+					if (document.documentElement.contains(wrapper)) instancia._positionDropdown();
+				});
+			}
+			var container = arguments[1];
+			container.on('select', actualizarSeleccion);
+			container.on('unselect', actualizarSeleccion);
+			container.on('selection:update', actualizarSeleccion);
+		};
+
+		function medirCoordenadas(instancia) {
+			var wrapper = instancia.$dropdownContainer && instancia.$dropdownContainer[0];
+			var parent = wrapper && wrapper.parentElement;
+			if (!parent || !document.documentElement.contains(parent)) return null;
+
+			// Este elemento y el desplegable comparten el mismo origen y escala CSS,
+			// incluso con zoom anidado, padres posicionados, bordes o desplazamiento.
+			var medida = document.createElement('span');
+			medida.style.cssText = 'position:absolute;display:block;left:0;top:0;width:100px;height:100px;margin:0;padding:0;border:0;visibility:hidden;pointer-events:none;box-sizing:border-box;';
+			parent.appendChild(medida);
+			var rect = medida.getBoundingClientRect();
+			parent.removeChild(medida);
+			if (rect.width <= 0 || rect.height <= 0) return null;
+			return { left: rect.left, top: rect.top, x: rect.width / 100, y: rect.height / 100 };
+		}
+
+		function ajustarAncho(instancia, coordenadas, seleccion) {
+			var ancho = seleccion.width / coordenadas.x;
+			if (instancia.options.get('dropdownAutoWidth')) {
+				instancia.$dropdown.css({ minWidth: ancho + 'px', width: 'auto', position: 'relative' });
+			} else {
+				instancia.$dropdown.css({ width: ancho + 'px' });
+			}
+		}
+
+		adapter._resizeDropdown = function () {
+			var coordenadas = medirCoordenadas(this);
+			var seleccion = this.$container[0].getBoundingClientRect();
+			if (!coordenadas || seleccion.width <= 0) return anchoOriginal.apply(this, arguments);
+			ajustarAncho(this, coordenadas, seleccion);
+		};
+
+		adapter._positionDropdown = function () {
+			var coordenadas = medirCoordenadas(this);
+			var seleccion = this.$container[0].getBoundingClientRect();
+			if (!coordenadas || seleccion.width <= 0) return posicionOriginal.apply(this, arguments);
+
+			// El ancho determina el alto de las opciones: ajustarlo antes de decidir
+			// si la lista cabe arriba o abajo del control.
+			ajustarAncho(this, coordenadas, seleccion);
+			var lista = this.$dropdown[0].getBoundingClientRect();
+			var viewport = window.visualViewport;
+			var limiteSuperior = viewport ? viewport.offsetTop : 0;
+			var limiteInferior = limiteSuperior + (viewport ? viewport.height : document.documentElement.clientHeight);
+			var cabeArriba = seleccion.top - lista.height >= limiteSuperior;
+			var cabeAbajo = seleccion.bottom + lista.height <= limiteInferior;
+			var arriba = this.$dropdown.hasClass('select2-dropdown--above');
+			if (!cabeAbajo && cabeArriba) arriba = true;
+			else if (!cabeArriba && cabeAbajo) arriba = false;
+
+			var direccion = arriba ? 'above' : 'below';
+			this.$dropdown.removeClass('select2-dropdown--above select2-dropdown--below').addClass('select2-dropdown--' + direccion);
+			this.$container.removeClass('select2-container--above select2-container--below').addClass('select2-container--' + direccion);
+
+			lista = this.$dropdown[0].getBoundingClientRect();
+			var izquierda = this.options.get('dir') === 'rtl' ? seleccion.right - lista.width : seleccion.left;
+			var superior = arriba ? seleccion.top - lista.height : seleccion.bottom;
+			this.$dropdownContainer.css({
+				left: (izquierda - coordenadas.left) / coordenadas.x,
+				top: (superior - coordenadas.top) / coordenadas.y
+			});
+		};
+		adapter._oppmZoomCorregido = true;
+	}
+
+	corregirPosicionSelect2();
+	$(corregirPosicionSelect2);
+})(window.jQuery);
+</script>
+
+<script type="text/javascript">
 	const modal_loading = new bootstrap.Modal(document.getElementById('divmodal_Loading'), {});
 
 	// Seteando eventos iniciales para formularios

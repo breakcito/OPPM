@@ -636,10 +636,10 @@
               f_SetInputDisabled();
             }
 
-            f_LoadingResumen(0);
-
+			
             // Seteando Select2
-          		f_SetSelect2();
+			f_SetSelect2();
+            f_LoadingResumen(0);
 
           }, "json");
     	};

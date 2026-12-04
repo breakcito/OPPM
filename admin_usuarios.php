@@ -34,9 +34,137 @@
 
 		<title><?php echo $nom_app; ?> | Administración de Usuarios</title>
 
-		<script type="text/javascript">
-
-		</script>
+		<style>
+			#btn_informacion_roles {
+				flex: 0 0 26px;
+				width: 26px;
+				height: 26px;
+				padding: 0;
+				font-size: 13px;
+				display: inline-grid;
+				place-items: center;
+			}
+			#modal_informacion_roles {
+				--rol-oppm-dorado: #ba9842;
+				--rol-oppm-borde: #53565a;
+				color: #f2f2f2;
+				color-scheme: dark;
+			}
+			#modal_informacion_roles .modal-content {
+				background: #26282b;
+				border-color: var(--rol-oppm-dorado);
+			}
+			#modal_informacion_roles .modal-header {
+				background: #37393c;
+				border-bottom-color: var(--rol-oppm-dorado);
+			}
+			#titulo_informacion_roles .bi { color: #ffdb17; }
+			#modal_informacion_roles .rol-info-panel {
+				--bs-border-color: var(--rol-oppm-borde);
+				background: #2d2f32;
+			}
+			#modal_informacion_roles .text-muted { --bs-secondary-rgb: 193, 196, 200; }
+			#lista_informacion_roles {
+				--bs-list-group-color: #f2f2f2;
+				--bs-list-group-bg: #303236;
+				--bs-list-group-border-color: var(--rol-oppm-borde);
+				--bs-list-group-action-color: #f2f2f2;
+				--bs-list-group-action-hover-color: #fff;
+				--bs-list-group-action-hover-bg: #43464a;
+				--bs-list-group-action-active-color: #fff;
+				--bs-list-group-action-active-bg: #43464a;
+				--bs-list-group-active-color: #211b0d;
+				--bs-list-group-active-bg: #d5b668;
+				--bs-list-group-active-border-color: #d5b668;
+			}
+			#modal_informacion_roles :is(summary, button):focus-visible {
+				outline: 2px solid #ffdb17;
+				outline-offset: -3px;
+			}
+			#modal_informacion_roles .list-group-item {
+				padding: .375rem .5rem;
+				overflow-wrap: anywhere;
+			}
+			#lista_informacion_roles {
+				position: relative;
+				max-height: 25vh;
+				overflow-y: auto;
+			}
+			#menus_informacion_roles .rol-menu-lista {
+				list-style: none;
+				margin: 0;
+				padding: 0;
+			}
+			#menus_informacion_roles .rol-menu-rama {
+				--rol-menu-fondo: #37393c;
+				--rol-menu-borde: var(--rol-oppm-borde);
+				--rol-menu-color: #f2f2f2;
+				margin-bottom: .375rem;
+			}
+			#menus_informacion_roles .rol-menu-nivel-1 {
+				--rol-menu-fondo: #42403a;
+				--rol-menu-borde: #736448;
+				--rol-menu-color: #ffe5a6;
+				margin-bottom: .625rem;
+			}
+			#menus_informacion_roles .rol-menu-nivel-3 {
+				--rol-menu-fondo: #2b2d30;
+				--rol-menu-borde: var(--rol-oppm-borde);
+				--rol-menu-color: #e3e5e7;
+			}
+			#menus_informacion_roles summary {
+				padding: .4rem .65rem;
+				border: 1px solid var(--rol-menu-borde);
+				border-radius: .375rem;
+				background: var(--rol-menu-fondo);
+				color: var(--rol-menu-color);
+				font-weight: 600;
+				cursor: pointer;
+				overflow-wrap: anywhere;
+			}
+			#menus_informacion_roles .rol-menu-nivel-1 > details > summary {
+				padding-block: .55rem;
+				border-left: .25rem solid var(--rol-oppm-dorado);
+				font-weight: 700;
+			}
+			#menus_informacion_roles .rol-menu-lista .rol-menu-lista {
+				margin: .5rem 0 .625rem .6rem;
+				padding-left: .7rem;
+				border-left: 1px solid #78736a;
+			}
+			#menus_informacion_roles .rol-menu-opcion {
+				display: list-item;
+				list-style: disc inside;
+				padding: .35rem .5rem;
+				overflow-wrap: anywhere;
+			}
+			#menus_informacion_roles .rol-menu-opcion::marker {
+				color: #d5b668;
+			}
+			@media (min-width: 576px) {
+				#modal_informacion_roles .modal-dialog {
+					--bs-modal-width: 1440px;
+					width: calc(100% - var(--bs-modal-margin) * 2);
+				}
+			}
+			@media (min-width: 768px) {
+				#modal_informacion_roles .modal-content { height: 100%; }
+				#modal_informacion_roles .modal-body { overflow-y: hidden; }
+				#panel_informacion_roles { height: 100%; }
+				#panel_informacion_roles .rol-info-panel {
+					display: flex;
+					flex-direction: column;
+					height: 100%;
+				}
+				#lista_informacion_roles, #menus_informacion_roles {
+					flex: 1 1 auto;
+					min-height: 0;
+					max-height: none;
+					overflow-y: auto;
+				}
+				#menus_informacion_roles { padding: 2px; }
+			}
+		</style>
 	</head>
 
 	<body class="bg-light" onload="f_SetDimension(); f_Init();" style="zoom: 80%;">
@@ -135,23 +263,24 @@
 		</div>
 
 		<!-- Ventanas modales -->
-		<div class="modal fade" id="modal_addusuario" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_addusuarioLabel" aria-hidden="true">
+		<div class="modal fade" id="modal_addusuario" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_titulousuario" aria-hidden="true">
 		  <div class="modal-dialog">
 		    <div class="modal-content">
 		      <div class="modal-header">
-		        <h1 id="modal_titulousuario" class="modal-title fs-5" id="modal_addusuarioLabel">Nuevo Usuario</h1>
+		        <h1 id="modal_titulousuario" class="modal-title fs-5">Nuevo Usuario</h1>
 		        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 		      </div>
 		      <div class="modal-body">
 		        <div class="d-flex" style="padding: 5px;">
-							<div class="col-md-4 col-sm-4 col-xs-4" style="padding: 5px;">
-								Rol:
-							</div>
+							<label for="usu_rol" class="col-4" style="padding: 5px;">Rol:</label>
 
-							<div class="col-md-8 col-sm-8 col-xs-8">
-								<select id="usu_rol" class="form-select" style="text-align: left;">
-
-								</select>
+							<div class="col-8 d-flex align-items-center gap-2">
+								<select id="usu_rol" class="form-select" style="min-width: 0;"></select>
+								<button id="btn_informacion_roles" type="button" class="btn btn-outline-primary btn-sm"
+									aria-label="Ver Información de Roles" aria-haspopup="dialog"
+									data-bs-title="Ver Información de Roles" disabled>
+									<i class="bi bi-diagram-3" aria-hidden="true"></i>
+								</button>
 							</div>
 						</div>
 
@@ -266,6 +395,36 @@
 		  </div>
 		</div>
 
+		<div class="modal fade" id="modal_informacion_roles" tabindex="-1" aria-labelledby="titulo_informacion_roles" aria-hidden="true">
+			<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+				<div class="modal-content">
+					<div class="modal-header py-2">
+						<h2 id="titulo_informacion_roles" class="modal-title fs-6">
+							<i class="bi bi-diagram-3 me-1 small" aria-hidden="true"></i> Información de Roles
+						</h2>
+						<button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+					</div>
+					<div class="modal-body p-2 small">
+						<div id="estado_informacion_roles" class="text-muted px-2 py-1" role="status"></div>
+						<div id="panel_informacion_roles" class="row g-2" hidden>
+							<section class="col-md-3" aria-labelledby="titulo_roles_activos">
+								<div class="rol-info-panel border rounded p-2">
+									<h3 id="titulo_roles_activos" class="fs-6 mb-2">Roles activos</h3>
+									<div id="lista_informacion_roles" class="list-group"></div>
+								</div>
+							</section>
+							<section class="col-md-9" aria-labelledby="titulo_menus_activos">
+								<div class="rol-info-panel border rounded p-2">
+									<h3 id="titulo_menus_activos" class="fs-6 mb-2">Menús activos</h3>
+									<div id="menus_informacion_roles" aria-live="polite"></div>
+								</div>
+							</section>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
 		<!-- Referenciando a JQuery -->
 		<script src="https://code.jquery.com/jquery-3.6.0.min.js" integrity="sha256-/xUj+3OJU5yExlq6GSYGSHk7tPXikynS7ogEvDej/m4=" crossorigin="anonymous"></script>
 		<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-A3rJD856KowSb7dwlZdYEkO39Gagi7vIsF0jrRAoQmDKKtQBHUuLZ9AsSv4jD4Xa" crossorigin="anonymous"></script>
@@ -278,6 +437,154 @@
 
 		<!-- Referenciando auxiliares -->
 		<?php include('global/auxiliares_js.php'); ?>
+
+		<script>
+			(() => {
+				const boton = document.getElementById('btn_informacion_roles');
+				const modalUsuario = document.getElementById('modal_addusuario');
+				const modalRoles = document.getElementById('modal_informacion_roles');
+				const listaRoles = document.getElementById('lista_informacion_roles');
+				const panel = document.getElementById('panel_informacion_roles');
+				const menus = document.getElementById('menus_informacion_roles');
+				const estado = document.getElementById('estado_informacion_roles');
+				const tooltip = new bootstrap.Tooltip(boton);
+				let consulta = null;
+
+				function agruparMenus(filas) {
+					const roles = new Map();
+					const niveles = ['rol', 'seccion', 'elemento', 'subelemento', 'opcion'];
+					for (const fila of filas) {
+						let grupo = roles;
+						for (const nivel of niveles) {
+							const id = fila[nivel + '_id'];
+							if (id == null) break;
+							if (!grupo.has(id)) {
+								grupo.set(id, { nombre: fila[nivel], hijos: new Map() });
+							}
+							grupo = grupo.get(id).hijos;
+						}
+					}
+					return roles;
+				}
+
+				function crearAcordeon(grupo, ruta, nivel = 1) {
+					const lista = document.createElement('ul');
+					lista.className = 'rol-menu-lista';
+					for (const [id, nodo] of grupo) {
+						const item = document.createElement('li');
+						if (nivel === 1 || nodo.hijos.size) {
+							item.className = 'rol-menu-rama rol-menu-nivel-' + nivel;
+							const detalle = document.createElement('details');
+							detalle.name = ruta;
+							const titulo = document.createElement('summary');
+							titulo.textContent = nodo.nombre;
+							detalle.append(titulo);
+							if (nodo.hijos.size) {
+								detalle.append(crearAcordeon(nodo.hijos, ruta + '-' + id, nivel + 1));
+							} else {
+								const mensaje = document.createElement('p');
+								mensaje.className = 'text-muted px-2 mb-2';
+								mensaje.textContent = 'Esta sección no tiene opciones activas.';
+								detalle.append(mensaje);
+							}
+							item.append(detalle);
+						} else {
+							item.className = 'rol-menu-opcion';
+							item.textContent = nodo.nombre;
+						}
+						lista.append(item);
+					}
+					return lista;
+				}
+
+				function mostrarRoles(roles, rolActual) {
+					let seleccionado;
+					let inicial;
+					for (const [id, rol] of roles) {
+						const opcion = document.createElement('button');
+						opcion.type = 'button';
+						opcion.className = 'list-group-item list-group-item-action';
+						opcion.setAttribute('aria-pressed', 'false');
+						opcion.textContent = rol.nombre;
+						opcion.addEventListener('click', () => {
+							if (seleccionado === opcion) return;
+							if (seleccionado) {
+								seleccionado.classList.remove('active');
+								seleccionado.setAttribute('aria-pressed', 'false');
+							}
+							seleccionado = opcion;
+							opcion.classList.add('active');
+							opcion.setAttribute('aria-pressed', 'true');
+							menus.replaceChildren();
+							if (rol.hijos.size) {
+								menus.append(crearAcordeon(rol.hijos, 'roles-secciones'));
+							} else {
+								menus.textContent = 'Este rol no tiene menús activos.';
+							}
+							menus.scrollTop = 0;
+						});
+						listaRoles.append(opcion);
+						if (!inicial || String(id) === rolActual) inicial = opcion;
+					}
+					panel.hidden = false;
+					inicial.click();
+					listaRoles.scrollTop = inicial.offsetTop;
+				}
+
+				modalRoles.addEventListener('show.bs.modal', () => {
+					panel.hidden = true;
+					listaRoles.replaceChildren();
+					menus.replaceChildren();
+					estado.hidden = false;
+					estado.textContent = 'Cargando roles…';
+
+					const rolActual = document.getElementById('usu_rol').value;
+					consulta = $.post('apis/backend.php', { accion: 'get_informacion_roles' }, null, 'json')
+						.done(datos => {
+							if (datos.estado !== 1) {
+								estado.textContent = 'No se pudo cargar la información de roles.';
+							} else if (!datos.res.length) {
+								estado.textContent = 'No hay roles activos.';
+							} else {
+								estado.textContent = '';
+								estado.hidden = true;
+								mostrarRoles(agruparMenus(datos.res), rolActual);
+							}
+						})
+						.fail((respuesta, motivo) => {
+							if (motivo === 'abort') return;
+							estado.textContent = respuesta.status === 403
+								? 'Tu rol no tiene acceso a esta consulta.'
+								: 'No se pudo cargar la información de roles.';
+						})
+						.always(() => { consulta = null; });
+				});
+
+				modalUsuario.addEventListener('shown.bs.modal', () => { boton.disabled = false; });
+				modalUsuario.addEventListener('hide.bs.modal', () => { boton.disabled = true; });
+
+				boton.addEventListener('click', () => {
+					tooltip.hide();
+					boton.blur();
+					modalUsuario.addEventListener('hidden.bs.modal', () => {
+						bootstrap.Modal.getOrCreateInstance(modalRoles).show();
+					}, { once: true });
+					bootstrap.Modal.getOrCreateInstance(modalUsuario).hide();
+				});
+
+				modalRoles.addEventListener('hide.bs.modal', () => {
+					if (modalRoles.contains(document.activeElement)) document.activeElement.blur();
+					consulta?.abort();
+				});
+
+				modalRoles.addEventListener('hidden.bs.modal', () => {
+					modalUsuario.addEventListener('shown.bs.modal', () => {
+						boton.focus();
+					}, { once: true });
+					bootstrap.Modal.getOrCreateInstance(modalUsuario).show();
+				});
+			})();
+		</script>
 
 		<!-- Funciones de Inicio -->
 		<script type="text/javascript">

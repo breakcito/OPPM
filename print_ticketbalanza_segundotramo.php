@@ -6,6 +6,10 @@ ini_set('display_startuo_errors', 0);
 
 session_start();
 
+$puedeCerrarAlImprimir = !empty($_SESSION["Id"])
+    && !empty($_SESSION["cod_rol"])
+    && (int) $_SESSION["cod_rol"] !== 24;
+
 include('cnx/cnx.php');
 include('global/variables.php');
 include('global/funciones_cierrecontable.php');
@@ -532,7 +536,7 @@ if ($res_datos = mysqli_query($enlace, $q_datos)) {
 			// por eso el cierre se hace una sola vez por impresion y no en cada iteracion: de lo contrario
 			// se registrarian correlativos de ticket duplicados.
 			// ---------------------------------------------------------------------------------------------
-			if (!$cierre_ya_evaluado && strlen(trim((string) $ticket_balanza)) == 0) {
+			if ($puedeCerrarAlImprimir && !$cierre_ya_evaluado && strlen(trim((string) $ticket_balanza)) == 0) {
 				$cierre_ya_evaluado = true;
 
 				$id_lote_cierre = (int) $row_datos["Id"];
@@ -887,6 +891,21 @@ $html .= '			<div class="row" style="text-align: center;">
 
 										';
 
+// El cierre del ticket se mantiene unido y solo imprime el sello OPPM.
+$html .= '<div style="page-break-inside: avoid;">';
+$sello_balanza_alto_px = 85;
+$espacio_segundo_sello_px = $sello_balanza_alto_px * 2 + 20;
+$sello_balanza_ruta = __DIR__ . '/images/sellos/sello_balanza.jpeg';
+if (is_readable($sello_balanza_ruta)) {
+	$sello_balanza_src = 'data:image/jpeg;base64,' . base64_encode(file_get_contents($sello_balanza_ruta));
+	$html .= '<div style="margin-top: -5px; text-align: center;">---------------------------------------------------------</div>';
+	$html .= '<div style="margin-top: 3px; padding-left: 25px; text-align: left;"><img src="' . $sello_balanza_src . '" style="width: ' . $sello_balanza_alto_px . 'px; height: auto;" alt="Sello de balanza OPPM" /></div>';
+}
+$html .= '<div style="height: ' . $espacio_segundo_sello_px . 'px;"></div>';
+// Una marca al final ayuda a conservar el espacio en impresoras que recortan el blanco.
+$html .= '<div style="padding-top: 0.5cm;"><div style="width: 12px; height: 11px; margin: 0 auto; border-bottom: 1px solid #000;"></div></div>';
+$html .= '</div>';
+
 $html .= '			
 								</div>
 							</body>
@@ -903,7 +922,7 @@ $document->loadHtml($html, 'UTF-8');
 if ((isset($_SESSION['cod_rol']) ? $_SESSION['cod_rol'] : null) == 4) {
 	$document->setPaper(array(0, 0, 190, 6000));
 } else {
-	$document->setPaper(array(0, 0, 190, 700));
+	$document->setPaper(array(0, 0, 190, 700 + $espacio_segundo_sello_px * 72 / 96));
 }
 
 $document->render();
