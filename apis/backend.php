@@ -9,6 +9,7 @@ if (in_array($_POST["accion"] ?? null, [
 	'grabar_EditFechaPesoinicial',
 	'grabar_EditFechaPesofinal',
 	'grabar_EditOperadorBalanza',
+	'grabar_EditTipoCargaSegundoTramo',
 	'grabar_LimpiarPesosLote',
 	'cierre_ResumenBalanza_ConfirmacionDescarga',
 	'reabrir_ResumenBalanza_ConfirmacionDescarga',
@@ -23507,7 +23508,10 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
                        AND TK_OP.is_primertramo = 1
                      ORDER BY TK_OP.Id DESC
                      LIMIT 1
-                ) AS OPERADOR_USUARIO
+                ) AS OPERADOR_USUARIO,
+                -- Cantidad de bigbags: solo aplica al Despacho de Mineral (2do tramo). En las otras
+                -- condiciones no existe el dato, por eso se devuelve NULL para poder hacer el UNION.
+                NULL AS NUM_BIGBAG
             FROM
                 controlingresovehiculo I
             INNER JOIN tbconfig_tipoingresounidades IU ON
@@ -23676,7 +23680,11 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
                 ) * 1000 AS NETO_BALANZA,
                 -- Operador de Balanza (Despacho de Mineral): el usuario que registro el peso de
                 -- Tara / Bruto del lote en el segundo tramo.
-                COALESCE(L.peso_bruto_usuarioregistro, L.peso_tara_usuarioregistro) AS OPERADOR_USUARIO
+                COALESCE(L.peso_bruto_usuarioregistro, L.peso_tara_usuarioregistro) AS OPERADOR_USUARIO,
+                -- Cantidad de bigbags del lote (2do tramo). El tipo de carga y esta columna son los
+                -- que se editan desde el modulo Resumen de Balanza y los que imprime el ticket
+                -- de balanza del segundo tramo (print_ticketbalanza_segundotramo.php).
+                L.num_bigbag AS NUM_BIGBAG
             FROM
                 controlingresovehiculo I
             INNER JOIN tbconfig_tipoingresounidades IU ON
@@ -23828,7 +23836,9 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
                 L.nPeso_InicialBalanza - L.nPeso_FinalBalanza
             ) AS NETO_BALANZA,
             -- El Operador de Balanza solo aplica a Recepcion (1) y Despacho (2) de Mineral.
-            '' AS OPERADOR_USUARIO
+            '' AS OPERADOR_USUARIO,
+            -- Cantidad de bigbags: solo aplica al Despacho de Mineral (2do tramo).
+            NULL AS NUM_BIGBAG
         FROM
             controlingresovehiculo I
         INNER JOIN tbconfig_tipoingresounidades IU ON
@@ -23904,6 +23914,12 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 				$arr_nombres_operador[$row_operador["usu_usuario"]] = trim((string) $row_operador["empleado"]);
 			}
 		}
+
+		// Id del tipo de carga "Big bag" (tbconfig_tipocarga). Se usa para mostrar y editar la
+		// cantidad de bigbags de los lotes del 2do tramo. Se resuelve desde la tabla de
+		// configuracion (no con un Id fijo) para que el modulo no se rompa si la configuracion
+		// cambia. La lista habilitada para el 2do tramo es la que tiene despachos_distribucionlotes = 1.
+		$id_tipocarga_bigbag = f_ObtenerIdTipocargaBigbag($enlace);
 
 		if ($res_balanza = mysqli_query($enlace, $q_balanza)) {
 			if (mysqli_num_rows($res_balanza) > 0) {
@@ -24020,14 +24036,57 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '    ' . $row_balanza["CONDUCTOR"];
 					$html .= '  </td>';
 
+					// -----------------------------------------------------------------------------------
+					// Tipo de Carga
+					//
+					// - Recepcion de Mineral (id_tipoingresounidad = 1): el tipo de carga vive en
+					//   catalogolotes.balanza_id_tipocarga y se edita con el modal generico (item 7).
+					// - Despacho de Mineral (id_tipoingresounidad = 2): el tipo de carga vive en
+					//   despachos_segundotramo_distribucion_lotes.id_tipocarga (2do tramo) y se edita
+					//   con el modal "Tipo de Carga (2do Tramo)", que ademas exige la cantidad de
+					//   bigbags (cuando es Big bag) y el motivo del cambio.
+					// -----------------------------------------------------------------------------------
+					$tipo_carga_texto = (strlen($row_balanza["TIPO_CARGA"]) == 0) ? '---' : $row_balanza["TIPO_CARGA"];
+
+					// Cuando el tipo de carga es "Big bag" se agrega la cantidad de bigbags:
+					// "Big bag | 5".
+					if ($row_balanza["id_tipoingresounidad"] == 2
+							&& $id_tipocarga_bigbag > 0
+								&& intval($row_balanza["balanza_id_tipocarga"]) == $id_tipocarga_bigbag
+									&& ($row_balanza["NUM_BIGBAG"] !== null)) {
+						$tipo_carga_texto .= ' | ' . intval($row_balanza["NUM_BIGBAG"]);
+					}
+
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center;">';
-					$html .= '		<label id="lbl_text_7_' . $row_balanza["id_CatalogoLotes"] . '">' . ((strlen($row_balanza["TIPO_CARGA"]) == 0) ? '---' : $row_balanza["TIPO_CARGA"]) . '</label>';
+					$html .= '		<label id="lbl_text_7_' . $row_balanza["id_CatalogoLotes"] . '" style="position: relative; margin-bottom: 4px">' . $tipo_carga_texto . '</label>';
 
 					if ($row_balanza["id_tipoingresounidad"] == 1) {
 						if (!$resumenBalanzaSoloLectura) {
 							$html .= '    <i id="event_click_7_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" onclick="f_Edit(' . $row_balanza["id_CatalogoLotes"] . ', 7, ' . "'" . $row_balanza["balanza_id_tipocarga"] . "', " . $row_balanza["TIPO_CONDICION"] . ')"></i>';
 						}
 						$html .= '    <input id="id_clientecondicion_' . $row_balanza["id_CatalogoLotes"] . '" type="hidden" value="' . $row_balanza["id_tipoingresounidad"] . '">';
+					}
+
+					if ($row_balanza["id_tipoingresounidad"] == 2) {
+						// Relojito: se muestra unicamente si el Tipo de Carga fue modificado en alguna
+						// oportunidad. Al hacer click se abre el historial de cambios DE ESE CAMPO
+						// (no el historial completo del lote, que ya tiene su propio relojito en la
+						// columna "Lote").
+						$logs_tipocarga = f_FiltrarLogCambiosPorCampo($row_balanza["CAMBIOS_LOG"], 'Tipo de Carga');
+
+$html .= '<div style="display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 3px;">';
+
+if (count($logs_tipocarga) > 0) {
+    $logs_tipocarga_json = htmlspecialchars(json_encode($logs_tipocarga, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+
+    $html .= '    <i id="btn_logtipocarga_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-clock-history text-dark bg-light rounded" style="padding: 4px; cursor: pointer; margin-left: 6px; -webkit-text-stroke: 0.5px currentColor; display: inline-flex; align-items: center; justify-content: center;" data-logs="' . $logs_tipocarga_json . '" data-campo="Tipo de Carga" onclick="f_VerLogCambios(this)" title="Ver Historial de Cambios del Tipo de Carga"></i>';
+}
+
+if (!$resumenBalanzaSoloLectura) {
+    $html .= '    <i id="event_click_7_' . $row_balanza["id_CatalogoLotes"] . '" class="bi bi-pencil-square" style="cursor: pointer;" title="Editar Tipo de Carga" onclick="f_EditTipoCargaSegundoTramo(' . $row_balanza["id_CatalogoLotes"] . ', ' . intval($row_balanza["balanza_id_tipocarga"]) . ', ' . (($row_balanza["NUM_BIGBAG"] === null) ? 'null' : intval($row_balanza["NUM_BIGBAG"])) . ')"></i>';
+}
+
+$html .= '</div>';
 					}
 
 					$html .= '  </td>';
@@ -30538,6 +30597,208 @@ case 'confirmar_ProgramacionLote_AddLote':
 			'fechahora'   => $valor_normalizado,
 			'cambios_log' => $json_log,
 			'mensaje'     => $mensaje
+		));
+
+		break;
+
+	case 'get_ResumenBalanza_ListaTipoCargaSegundoTramo':
+		// Lista de tipos de carga habilitada para los lotes del SEGUNDO TRAMO
+		// (despachos_segundotramo_distribucion_lotes).
+		//
+		// La tabla de configuracion es tbconfig_tipocarga y la columna que define que un tipo de
+		// carga se puede usar en el 2do tramo es "despachos_distribucionlotes" (= 1). Con esa
+		// condicion la lista queda: Granel y Big bag.
+		$estado = 0;
+		$html = '<option selected value="">Elija una opción...</option>';
+
+		// Id del tipo de carga "Big bag" (para que el front sepa cuando debe pedir la cantidad).
+		$id_tipocarga_bigbag = f_ObtenerIdTipocargaBigbag($enlace);
+
+		$q_datos = "SELECT Id,
+													 descripcion
+											FROM tbconfig_tipocarga
+										 WHERE estado = 'A'
+											 AND despachos_distribucionlotes = 1
+											ORDER BY orden";
+
+		if ($res_datos = mysqli_query($enlace, $q_datos)) {
+			if (mysqli_num_rows($res_datos) > 0) {
+				$estado = 1;
+
+				while ($row_datos = mysqli_fetch_assoc($res_datos)) {
+					$html .= '<option value="' . intval($row_datos["Id"]) . '">' . htmlspecialchars($row_datos["descripcion"], ENT_QUOTES, 'UTF-8') . '</option>';
+				}
+			}
+		}
+
+		echo json_encode(array(
+			'estado'      => $estado,
+			'html'        => $html,
+			'id_bigbag'   => $id_tipocarga_bigbag
+		));
+
+		break;
+
+	case 'grabar_EditTipoCargaSegundoTramo':
+		// Edita el Tipo de Carga de un lote del SEGUNDO TRAMO (Despacho de Mineral).
+		//
+		// El id_registro recibido es el Id de despachos_segundotramo_distribucion_lotes, que es la
+		// misma tabla de la que lee el ticket de balanza del 2do tramo
+		// (print_ticketbalanza_segundotramo.php). Por eso, con el UPDATE de este case el ticket ya
+		// muestra el tipo de carga y la cantidad de bigbags actualizados.
+		//
+		// Reglas:
+		//   - El tipo de carga debe pertenecer a la lista habilitada para el 2do tramo
+		//     (tbconfig_tipocarga.despachos_distribucionlotes = 1).
+		//   - Si el tipo de carga es "Big bag" es obligatorio indicar la cantidad de bigbags.
+		//   - El motivo de la modificacion es obligatorio y queda registrado en el cambios_log.
+		$estado = 0;
+		$mensaje = '';
+		$json_log = '';
+		$json_log_tipocarga = '';
+		$tipo_carga_texto = '';
+
+		$id_registro  = intval($_POST["id_registro"]);
+		$id_tipocarga = intval($_POST["id_tipocarga"]);
+		$num_bigbag   = (isset($_POST["num_bigbag"]) && (strlen(trim($_POST["num_bigbag"])) > 0)) ? intval($_POST["num_bigbag"]) : 0;
+		$motivo       = trim($_POST["motivo"]);
+		$usuario      = $_SESSION["usu_usuario"];
+
+		// Id del tipo de carga "Big bag" (se resuelve desde tbconfig_tipocarga, no es un Id fijo).
+		$id_tipocarga_bigbag = f_ObtenerIdTipocargaBigbag($enlace);
+
+		if ($id_registro <= 0) {
+			$mensaje = 'El registro indicado no es válido.';
+		} elseif (strlen($motivo) == 0) {
+			$mensaje = 'Debe indicar el motivo de la modificación.';
+		} else {
+			// Datos actuales del lote
+			$q_lote = "SELECT id_tipocarga, num_bigbag, cod_lote
+						 FROM despachos_segundotramo_distribucion_lotes
+						WHERE Id = " . $id_registro;
+
+			$row_lote = false;
+
+			if ($res_lote = mysqli_query($enlace, $q_lote)) {
+				$row_lote = mysqli_fetch_assoc($res_lote);
+			}
+
+			if (!$row_lote) {
+				$mensaje = 'El lote indicado no existe.';
+			} else {
+				// Lista de tipos de carga habilitada para el 2do tramo.
+				$q_tipocarga = "SELECT Id, descripcion
+								 FROM tbconfig_tipocarga
+								WHERE estado = 'A'
+								  AND despachos_distribucionlotes = 1
+								ORDER BY orden";
+
+				$descripcion_tipocarga = '';
+				$descripcion_anterior = '';
+
+				if ($res_tipocarga = mysqli_query($enlace, $q_tipocarga)) {
+					while ($row_tipocarga = mysqli_fetch_assoc($res_tipocarga)) {
+						$id_tc = intval($row_tipocarga["Id"]);
+
+						if ($id_tc == $id_tipocarga) {
+							$descripcion_tipocarga = trim((string) $row_tipocarga["descripcion"]);
+						}
+
+						if ($id_tc == intval($row_lote["id_tipocarga"])) {
+							$descripcion_anterior = trim((string) $row_tipocarga["descripcion"]);
+						}
+					}
+				}
+
+				if (strlen($descripcion_tipocarga) == 0) {
+					$mensaje = 'El tipo de carga seleccionado no es válido para el segundo tramo.';
+				} elseif (($id_tipocarga_bigbag > 0) && ($id_tipocarga == $id_tipocarga_bigbag) && ($num_bigbag <= 0)) {
+					$mensaje = 'Debe indicar la cantidad de bigbags del lote.';
+				} else {
+					// Si el tipo de carga NO es "Big bag", la cantidad de bigbags se limpia.
+					$es_bigbag = (($id_tipocarga_bigbag > 0) && ($id_tipocarga == $id_tipocarga_bigbag));
+					$num_bigbag_final = ($es_bigbag) ? $num_bigbag : 0;
+
+					// Valores que se muestran en el historial de cambios de este campo.
+					$valor_anterior_log = f_FormatearTipoCargaLog($descripcion_anterior, $row_lote["num_bigbag"], $id_tipocarga_bigbag);
+					$valor_resultante_log = f_FormatearTipoCargaLog($descripcion_tipocarga, ($num_bigbag_final > 0 ? $num_bigbag_final : null), $id_tipocarga_bigbag);
+
+					$tipo_carga_texto = $valor_resultante_log;
+
+					$q_update = "UPDATE despachos_segundotramo_distribucion_lotes
+								 SET id_tipocarga = " . $id_tipocarga . ",
+									 id_tipocarga_fechahoraregistro = '" . $g_fecha . "',
+									 id_tipocarga_usuarioregistro = '" . mysqli_real_escape_string($enlace, $usuario) . "'";
+
+					if ($num_bigbag_final > 0) {
+						$q_update .= ", num_bigbag = " . $num_bigbag_final;
+						$q_update .= ", num_bigbag_fechahoraregistro = '" . $g_fecha . "'";
+						$q_update .= ", num_bigbag_usuarioregistro = '" . mysqli_real_escape_string($enlace, $usuario) . "'";
+					} else {
+						$q_update .= ", num_bigbag = NULL";
+						$q_update .= ", num_bigbag_fechahoraregistro = NULL";
+						$q_update .= ", num_bigbag_usuarioregistro = NULL";
+					}
+
+					$q_update .= " WHERE Id = " . $id_registro;
+
+					if (mysqli_query($enlace, $q_update)) {
+						$estado = 1;
+
+						if (f_HayCambioReal($valor_anterior_log, $valor_resultante_log)) {
+							$json_log = f_AgregarCambioLog(
+								$enlace,
+								'despachos_segundotramo_distribucion_lotes',
+								$id_registro,
+								'Tipo de Carga',
+								$valor_anterior_log,
+								$valor_resultante_log,
+								$usuario,
+								$motivo
+							);
+						} else {
+							$mensaje = 'El tipo de carga ingresado es igual al que ya tiene el lote. No se realizó ningún cambio.';
+						}
+
+						// --------------------------------------------------------------------------------
+						// Re-sincronizacion del Ticket Contable.
+						//
+						// El ticket de balanza del 2do tramo (print_ticketbalanza_segundotramo.php) lee
+						// el tipo de carga y la cantidad de bigbags DIRECTAMENTE de
+						// despachos_segundotramo_distribucion_lotes, asi que con el UPDATE anterior el
+						// ticket ya muestra el dato nuevo.
+						//
+						// Ademas, la tabla consolidado_lotes_cierrecontable (que alimenta el
+						// consolidado contable) guarda una copia de id_tipocarga y num_bigbag, por lo
+						// que hay que re-sincronizarla. Se usa el mismo criterio que el resto de las
+						// ediciones de este modulo (f_ResyncTicketContable_ResumenBalanza): solo se
+						// re-sincroniza si el lote ya fue migrado al consolidado. NO se usa
+						// cerrar_lote_desde_segundo_tramo (como hace 'grabar_EditFechaPesoinicial')
+						// porque esa funcion ademas marca el lote como cerrado (is_cerradolote = 1) y
+						// pisa la fecha/usuario del cierre: editar el tipo de carga no debe cerrar de
+						// golpe un lote que todavia esta abierto.
+						// --------------------------------------------------------------------------------
+						f_ResyncTicketContable_ResumenBalanza($enlace, $id_registro, 0, '', 2, 0, 1, $g_fecha, $usuario);
+
+						// Historial de cambios SOLO del Tipo de Carga (para el relojito de la celda).
+						$logs_tipocarga = f_FiltrarLogCambiosPorCampo($json_log, 'Tipo de Carga');
+
+						if (count($logs_tipocarga) > 0) {
+							$json_log_tipocarga = json_encode($logs_tipocarga, JSON_UNESCAPED_UNICODE);
+						}
+					} else {
+						$mensaje = 'Ocurrió un error al momento de grabar los datos.';
+					}
+				}
+			}
+		}
+
+		echo json_encode(array(
+			'estado'               => $estado,
+			'tipo_carga_texto'     => $tipo_carga_texto,
+			'cambios_log'          => $json_log,
+			'cambios_log_tipocarga' => $json_log_tipocarga,
+			'mensaje'              => $mensaje
 		));
 
 		break;

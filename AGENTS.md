@@ -13,28 +13,29 @@ Archivo backend: \apis\backend.php
 
 ==================================================
 
-Modulo de Programación de Despachos:
-    C:\wamp64\www\oppmerp\despachos_transporteregistro.php
+Modulo: Resumen de Balanza
+    C:\wamp64\www\oppmerp\resumen_balanza_prev.php
 
-Permite modificar el numero de parte de los registros de la tabla de despachos_segundotramo_distribucion_lotes. Esta informacion es renderizada al consultar el case de "get_DespachosProgramacion_ListaDistribuciones" y la columna de la tabla donde se indica el numero de la parte es "num_parte" en la tabla mencionada y se renderiza en esta parte del case
---------
+Para aquellos lotes que son del segundo tramo/despachados/vendidos, es decir, aquellos que vienen de la tabla "despachos_segundotramo_distribucion_lotes", permite editar el tipo de carga de ese lote. Al hacerlo, si elige la opcion de "Big bag" debera indicar la cantida de bigbags, ademas del motivo del cambio. Si hubo alguna modificacion de tipo de carga, mostrar ese indicador como relojito y al hacer click mostrar los cambios que hubieron para ese campo. Considera que esta informacion actualizada debe verse reflejada en el ticket de balanza de ese lote C:\wamp64\www\oppmerp\print_ticketbalanza_segundotramo.php , para ello considera que ya hay un ejemplo de como podrias proceder a la hora de la edicion, pero este ejemplo es para fechas de pesaje , ello se encuentra en el case de "grabar_EditFechaPesoinicial", el cual a su vez llama a la funcion de "cerrar_lote_desde_segundo_tramo" para actualizar estos datos, pero asegurate de corroborar que esto si se esta actualizando correctamente. Por cierto, al listar los lotes con tipo de carga Big bag, muestra algo asi  "Big Bag | 5" para que asi sepan el numero de bigbags que indicaron. Recuerda que la tabla de despachos_segundotramo_distribucion_lotes tiene el campo de num_bigbag y tambien la de cambios_log.
 
-					$html .= '  <td id="td_distribucionlote_parte_' . $d . '" class="td_lote_' . $row_datos["cod_lote"] . '" style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; text-align: center; font-weight: bold; background-color: ' . $bg_color . ';">';
-					$html .= '  	' . ((strlen($row_datos["NUM_PARTE"]) == 0) ? '' : 'PARTE ' . $row_datos["NUM_PARTE"]);
-					$html .= '  </td>';
 
------
-
-Añade un boton de Lapiz para poder editar y cuando se de click muestra un modal para indicar el nuevo valor, al confirmar preguntale con un sweetalert si esta seguro de la actualizacion. 
-
-Cases relevantes a revisar:
-    get_Programacion_CodigosSugeridos
-    get_LotesProgramadosParaDespacho
-    confirmar_ProgramacionLote
-    confirmar_ProgramacionLote_AddLote
-    get_DespachosProgramacion_ListaProgramaciones
-    get_DespachosProgramacion_ListaDistribuciones
-    cierre_LiquidacionTransporte
-    reabrir_LiquidacionTransporte
-    get_GestionTransporte_ListaUnidades_InformacionLotes
-    get_TarifasTransporte_ListaPorPlantaCoordinador
+Cases relevantes:
+- get_ListaResumenBalanza
+- grabar_EditFechaPesoinicial
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 

@@ -714,6 +714,84 @@ function f_FormatearValorCambioLog($valor, $es_fechahora = false)
 	return $valor;
 }
 
+// ----------------------------------------------------------------------------------------------------------
+// Id del tipo de carga "Big bag" (tbconfig_tipocarga) que corresponde a los lotes del SEGUNDO TRAMO.
+//
+// No se usa un Id fijo: se resuelve desde la propia tabla de configuracion, asi el modulo sigue
+// funcionando si la configuracion cambia. La lista habilitada para el 2do tramo es la que tiene
+// despachos_distribucionlotes = 1 (Granel y Big bag).
+// ----------------------------------------------------------------------------------------------------------
+function f_ObtenerIdTipocargaBigbag($enlace)
+{
+	$id_bigbag = 0;
+
+	$q_bigbag = "SELECT Id
+								FROM tbconfig_tipocarga
+						   WHERE estado = 'A'
+							 AND despachos_distribucionlotes = 1
+							 AND UPPER(TRIM(descripcion)) = 'BIG BAG'
+						   LIMIT 1";
+
+	if ($res_bigbag = mysqli_query($enlace, $q_bigbag)) {
+		if ($row_bigbag = mysqli_fetch_assoc($res_bigbag)) {
+			$id_bigbag = intval($row_bigbag["Id"]);
+		}
+	}
+
+	return $id_bigbag;
+}
+
+// ----------------------------------------------------------------------------------------------------------
+// Arma el texto del Tipo de Carga para mostrar en la grilla y en el historial de cambios.
+//
+// Cuando el tipo de carga es "Big bag" se le agrega la cantidad de bigbags: "Big bag | 5".
+// ----------------------------------------------------------------------------------------------------------
+function f_FormatearTipoCargaLog($descripcion, $num_bigbag, $id_tipocarga_bigbag)
+{
+	$texto = trim((string) $descripcion);
+
+	if (strlen($texto) == 0) {
+		return '(Vacío)';
+	}
+
+	if ($id_tipocarga_bigbag > 0
+			&& (strtoupper($texto) == 'BIG BAG')
+				&& ($num_bigbag !== null) && ($num_bigbag !== '')) {
+		$texto .= ' | ' . intval($num_bigbag);
+	}
+
+	return $texto;
+}
+
+// ----------------------------------------------------------------------------------------------------------
+// Filtra el historial de cambios (cambios_log) y devuelve SOLO las entradas de un campo.
+//
+// Se usa para que el relojito de una celda (por ejemplo, el del Tipo de Carga) muestre unicamente
+// los cambios de ESE campo y no el historial completo del lote (que ya tiene su propio relojito).
+// ----------------------------------------------------------------------------------------------------------
+function f_FiltrarLogCambiosPorCampo($cambios_log_json, $descripcion_campo)
+{
+	$logs = array();
+
+	if (empty($cambios_log_json)) {
+		return $logs;
+	}
+
+	$arr_log = json_decode($cambios_log_json, true);
+
+	if (!is_array($arr_log)) {
+		return $logs;
+	}
+
+	foreach ($arr_log as $log_item) {
+		if (isset($log_item["descripcion"]) && ($log_item["descripcion"] === $descripcion_campo)) {
+			$logs[] = $log_item;
+		}
+	}
+
+	return $logs;
+}
+
 // Determina si entre dos valores hubo un cambio real.
 //
 // Se usa para NO registrar en el historial una modificacion que en realidad no cambio nada: en ese

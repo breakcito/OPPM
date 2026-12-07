@@ -1568,6 +1568,43 @@
 		    </div>
 		  </div>
 		</div>
+		<!-- Modal: Editar Tipo de Carga (Segundo Tramo / Despacho de Mineral) -->
+		<div class="modal fade" id="modal_editTipoCargaSegundoTramo" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_editTipoCargaSegundoTramoLabel" aria-hidden="true">
+		  <div class="modal-dialog">
+		    <div class="modal-content" style="margin-top: 120px;">
+		      <div class="modal-header" style="background-color: #f8da62;">
+		        <h1 class="modal-title fs-5" id="modal_editTipoCargaSegundoTramoLabel">Editar: <b>Tipo de Carga</b></h1>
+		        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+		      </div>
+		      <div class="modal-body">
+		        <div class="row" style="padding: 10px;">
+		        	<label style="font-weight: bold; margin-bottom: 5px;">Lote:</label>
+		        	<input id="tc_lote" type="text" class="form-control" style="font-weight: bold;" disabled>
+		        </div>
+		        <div class="row" style="padding: 10px;">
+		        	<label style="font-weight: bold; margin-bottom: 5px;">Tipo de Carga: <span style="color: #dc3545;">*</span></label>
+		        	<select id="tc_tipocarga" class="form-select" onchange="f_ShowCantidadBigbag();"></select>
+		        </div>
+		        <div id="tc_div_numbigbag" class="row" style="padding: 10px; display: none;">
+		        	<label style="font-weight: bold; margin-bottom: 5px;">Cantidad de Bigbags: <span style="color: #dc3545;">*</span></label>
+		        	<input id="tc_numbigbag" type="number" min="1" step="1" class="form-control" placeholder="Ej. 5">
+		        </div>
+		        <div class="row" style="padding: 10px;">
+		        	<label style="font-weight: bold; margin-bottom: 5px;">Motivo de la modificación: <span style="color: #dc3545;">*</span></label>
+		        	<textarea id="tc_motivo" class="form-control" rows="3" placeholder="Indique el motivo del cambio..."></textarea>
+		        </div>
+		      </div>
+
+		      <input id="tc_id_registro" type="hidden">
+		      <input id="tc_id_bigbag" type="hidden">
+
+		      <div class="modal-footer">
+		        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+		        <button type="button" class="btn btn-primary" onclick="f_GrabarTipoCargaSegundoTramo();">Grabar</button>
+		      </div>
+		    </div>
+		  </div>
+		</div>
 		<?php endif; ?>
 
 		<!-- Modal: Ver Historial de Cambios (Timeline) -->
@@ -1577,6 +1614,7 @@
 		      <div class="modal-header py-2 px-3" style="background: linear-gradient(135deg, #f8da62, #f5c400); color: #212529; border: none;">
 		        <h6 class="modal-title mb-0" id="modal_verLogCambiosLabel" style="font-weight: 700; font-size: 1.2rem;">
 		          <i class="bi bi-clock-history"></i> Historial de Modificaciones
+		          <span class="badge text-bg-warning ms-1" id="log_cambios_campo" style="font-size: 1rem; font-weight: 600; vertical-align: middle; display: none;"></span>
 		          <span class="badge text-bg-dark ms-2" id="log_cambios_count" style="font-size: 1rem; font-weight: 600; vertical-align: middle;"></span>
 		        </h6>
 		        <button type="button" class="btn-close btn-close-dark" data-bs-dismiss="modal" aria-label="Close" style="font-size: 1rem;"></button>
@@ -1978,6 +2016,137 @@
 			}, "json");
 		}
 
+		// ---------------------------------------------------------------------------------------
+		// Tipo de Carga (Segundo Tramo / Despacho de Mineral)
+		//
+		// El tipo de carga de los lotes despachados (2do tramo) vive en
+		// despachos_segundotramo_distribucion_lotes.id_tipocarga. La lista habilitada para este
+		// tramo es la de tbconfig_tipocarga con despachos_distribucionlotes = 1 (Granel / Big bag).
+		//
+		// Cuando el tipo de carga es "Big bag" es obligatorio indicar la cantidad de bigbags y,
+		// en todos los casos, el motivo del cambio.
+		// ---------------------------------------------------------------------------------------
+		function f_EditTipoCargaSegundoTramo(id_registro, id_tipocarga_actual, num_bigbag_actual){
+			$("#tc_id_registro").val(id_registro);
+			$("#tc_motivo").val('');
+			$("#tc_numbigbag").val((num_bigbag_actual === null || num_bigbag_actual === undefined) ? '' : num_bigbag_actual);
+			$("#tc_tipocarga").html('<option value="">Cargando...</option>');
+			$("#tc_div_numbigbag").hide();
+
+			f_OpenModal('modal_editTipoCargaSegundoTramo');
+
+			$.post("apis/backend.php", { accion: "get_ResumenBalanza_ListaTipoCargaSegundoTramo" }, function(data){
+				if (data.estado == 1){
+					$("#tc_tipocarga").html(data.html);
+					$("#tc_tipocarga").val(String(id_tipocarga_actual));
+					$("#tc_id_bigbag").val(data.id_bigbag);
+					$("#tc_lote").val($("#lbl_text_7_" + id_registro).text());
+
+					f_ShowCantidadBigbag();
+				} else {
+					$("#tc_tipocarga").html('<option value="">No hay tipos de carga disponibles</option>');
+					alert("No se pudo cargar la lista de tipos de carga.");
+				}
+			}, "json");
+		}
+
+		// Muestra / oculta el campo de cantidad de bigbags segun el tipo de carga elegido.
+		function f_ShowCantidadBigbag(){
+			var id_tipocarga = $("#tc_tipocarga").val();
+			var id_bigbag    = $("#tc_id_bigbag").val();
+
+			if ((id_bigbag !== undefined) && (id_bigbag !== null) && (String(id_bigbag).length > 0)
+					&& (String(id_tipocarga) === String(id_bigbag))){
+				$("#tc_div_numbigbag").show();
+			} else {
+				$("#tc_div_numbigbag").hide();
+				$("#tc_numbigbag").val('');
+			}
+		}
+
+		function f_GrabarTipoCargaSegundoTramo(){
+			var id_registro  = $("#tc_id_registro").val();
+			var id_tipocarga = $("#tc_tipocarga").val();
+			var id_bigbag    = $("#tc_id_bigbag").val();
+			var num_bigbag   = $("#tc_numbigbag").val();
+			var motivo       = $("#tc_motivo").val().trim();
+
+			if ((id_tipocarga === undefined) || (id_tipocarga === null) || (id_tipocarga.length === 0)){
+				alert("Debe seleccionar el tipo de carga.");
+				$("#tc_tipocarga").focus();
+
+				return;
+			}
+
+			// La cantidad de bigbags solo se exige cuando el tipo de carga es "Big bag".
+			if ((id_bigbag !== undefined) && (id_bigbag !== null) && (String(id_bigbag).length > 0)
+					&& (String(id_tipocarga) === String(id_bigbag))){
+				if ((num_bigbag === undefined) || (num_bigbag === null) || (String(num_bigbag).trim().length === 0)
+						|| (parseInt(num_bigbag, 10) <= 0)){
+					alert("Debe indicar la cantidad de bigbags del lote.");
+					$("#tc_numbigbag").focus();
+
+					return;
+				}
+			}
+
+			if (motivo.length === 0){
+				alert("Debe indicar el motivo de la modificación.");
+				$("#tc_motivo").focus();
+
+				return;
+			}
+
+			$.post("apis/backend.php", {
+				accion: "grabar_EditTipoCargaSegundoTramo",
+				id_registro: id_registro,
+				id_tipocarga: id_tipocarga,
+				num_bigbag: num_bigbag,
+				motivo: motivo
+			}, function(data){
+				if (data.estado == 1){
+					f_cerrarModal('modal_editTipoCargaSegundoTramo');
+
+					// Actualiza el texto de la celda (incluye el "| N" cuando es Big bag).
+					if (data.tipo_carga_texto && data.tipo_carga_texto.length > 0){
+						$("#lbl_text_7_" + id_registro).text(data.tipo_carga_texto);
+					}
+
+					// Actualiza / crea el relojito con el historial de cambios DEL TIPO DE CARGA.
+					if (data.cambios_log_tipocarga && data.cambios_log_tipocarga.length > 0){
+						f_ActualizarBotonLogTipoCarga(id_registro, data.cambios_log_tipocarga);
+					}
+
+					if (data.mensaje && data.mensaje.length > 0){
+						alert(data.mensaje);
+					}
+				} else {
+					alert((typeof data.mensaje === 'string' && data.mensaje.length > 0) ? data.mensaje : "Ocurrió un error al momento de grabar los datos.");
+				}
+			}, "json");
+		}
+
+		// Crea o actualiza el relojito del historial de cambios del Tipo de Carga (celda Tipo Carga).
+		function f_ActualizarBotonLogTipoCarga(id_registro, logs_json){
+			var $btn = $("#btn_logtipocarga_" + id_registro);
+
+			if ($btn.length > 0){
+				$btn.attr("data-logs", logs_json);
+			} else {
+				var $newBtn = $('<i></i>');
+
+				$newBtn.attr('id', 'btn_logtipocarga_' + id_registro);
+				$newBtn.addClass('bi bi-clock-history text-dark bg-light rounded');
+				$newBtn.attr('style', 'padding: 4px; cursor: pointer; margin-left: 6px; -webkit-text-stroke: 0.5px currentColor; display: inline-flex; align-items: center; justify-content: center;');
+				$newBtn.attr('data-logs', logs_json);
+				$newBtn.attr('data-campo', 'Tipo de Carga');
+				$newBtn.attr('onclick', 'f_VerLogCambios(this)');
+				$newBtn.attr('title', 'Ver Historial de Cambios del Tipo de Carga');
+
+				$("#lbl_text_7_" + id_registro).after($newBtn);
+			}
+		}
+
 		function f_GrabarFechaBalanza() {
 			var id_registro    = $("#ef_id_registro").val();
 			var tipo_condicion = $("#ef_tipo_condicion").val();
@@ -2089,6 +2258,17 @@ var descripcion = f_EscapeHtml(log.descripcion) || 'Modificación';
 				}
 			
 				$("#log_cambios_count").text(logs.length + (logs.length == 1 ? ' cambio' : ' cambios'));
+
+				// Si el relojito corresponde a un campo especifico (por ejemplo "Tipo de Carga"), se
+				// muestra el nombre del campo en el encabezado del modal.
+				var campo = $(elem).attr('data-campo');
+
+				if (campo && campo.length > 0){
+					$("#log_cambios_campo").text(campo).show();
+				} else {
+					$("#log_cambios_campo").hide().text('');
+				}
+
 				$("#timeline_items_list").html(html);
 				f_OpenModal('modal_verLogCambios');
 				
