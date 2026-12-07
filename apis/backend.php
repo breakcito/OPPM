@@ -14,6 +14,7 @@ if (in_array($_POST["accion"] ?? null, [
 	'cierre_ResumenBalanza_ConfirmacionDescarga',
 	'reabrir_ResumenBalanza_ConfirmacionDescarga',
 	'update_RegistroManual_Humedad',
+	'editar_PesoHumedad_Cierre',
 ], true)) {
 	if (empty($_SESSION["Id"]) || empty($_SESSION["cod_rol"])) {
 		http_response_code(401);
@@ -4040,6 +4041,17 @@ function f_AnalisisHumedad_CriterioAceptacion($enlace, $id_cabecera)
 
 		return $bgcolor;
 	}
+}
+
+// Ícono de edición de pesos para el Cierre de Análisis de Humedad
+function f_AnalisisHumedad_IconoEditarPeso($id_detalle, $tipo_peso, $peso, $cod_interno, $item)
+{
+	return '    <i class="bi bi-pencil-square" style="cursor: pointer; margin-left: 6px; color: #337ab7; font-size: 13px;" title="Editar peso"'
+		. ' onclick="f_EditPeso_Show(' . intval($id_detalle)
+		. ', ' . intval($tipo_peso)
+		. ", '" . floatval($peso) . "'"
+		. ", '" . htmlspecialchars($cod_interno, ENT_QUOTES, 'UTF-8') . "'"
+		. ", '" . htmlspecialchars($item, ENT_QUOTES, 'UTF-8') . "'" . ')"></i>';
 }
 
 // Verifica si la muestra tiene análisis de Humedad
@@ -11557,6 +11569,10 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 		$cod_interno = trim(mysqli_real_escape_string($enlace, $_POST["cod_interno"]));
 		$id_rol = mysqli_real_escape_string($enlace, $_POST["id_rol"]);
 
+		// Solo el módulo de Cierre de Preparación envía esta bandera, por lo que los demás
+		// módulos que reutilizan este case no muestran los lápices de edición de pesos
+		$permite_editar_pesos = (isset($_POST["permite_editar_pesos"]) && $_POST["permite_editar_pesos"] == 1 && $id_rol != 6) ? 1 : 0;
+
 		// Obtiene datos
 		$d = 1;
 		$id_cabecera = 0;
@@ -11746,7 +11762,11 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; font-weight: bold; text-align: center; font-size: 14px;">';
 
 					if (strlen($row_detalle["peso_bandeja"]) > 0) {
-						$html .= '  	' . $row_detalle["peso_bandeja"];
+						$html .= '  	<span id="val_pesobandeja_' . $row_detalle["ID_DETALLE"] . '">' . $row_detalle["peso_bandeja"] . '</span>';
+
+						if ($permite_editar_pesos == 1) {
+							$html .= f_AnalisisHumedad_IconoEditarPeso($row_detalle["ID_DETALLE"], 1, $row_detalle["peso_bandeja"], $row_detalle["cod_interno"], $row_detalle["item"]);
+						}
 					} else {
 						$html .= '  	<label style="color: #FF5F5D;">Pendiente</label>';
 					}
@@ -11757,7 +11777,11 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; font-weight: bold; text-align: center; font-size: 14px;">';
 
 					if (strlen($row_detalle["peso_muestrahumeda"]) > 0) {
-						$html .= '  	' . $row_detalle["peso_muestrahumeda"];
+						$html .= '  	<span id="val_pesohumedo_' . $row_detalle["ID_DETALLE"] . '">' . $row_detalle["peso_muestrahumeda"] . '</span>';
+
+						if ($permite_editar_pesos == 1) {
+							$html .= f_AnalisisHumedad_IconoEditarPeso($row_detalle["ID_DETALLE"], 2, $row_detalle["peso_muestrahumeda"], $row_detalle["cod_interno"], $row_detalle["item"]);
+						}
 					} else {
 						$html .= '  	<label style="color: #FF5F5D;">Pendiente</label>';
 					}
@@ -11768,7 +11792,11 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; font-weight: bold; text-align: center; font-size: 14px;">';
 
 					if (strlen($row_detalle["peso_muestraseca"]) > 0) {
-						$html .= '  	' . $row_detalle["peso_muestraseca"];
+						$html .= '  	<span id="val_pesoseco_' . $row_detalle["ID_DETALLE"] . '">' . $row_detalle["peso_muestraseca"] . '</span>';
+
+						if ($permite_editar_pesos == 1) {
+							$html .= f_AnalisisHumedad_IconoEditarPeso($row_detalle["ID_DETALLE"], 3, $row_detalle["peso_muestraseca"], $row_detalle["cod_interno"], $row_detalle["item"]);
+						}
 					} else {
 						$html .= '  	<label style="color: #FF5F5D;">Pendiente</label>';
 					}
@@ -11776,7 +11804,7 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '  </td>';
 
 					// Peso Seco
-					$html .= '  <td style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; font-weight: bold; text-align: center; font-size: 14px;">';
+					$html .= '  <td id="td_difpesos_' . $row_detalle["ID_DETALLE"] . '" style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; font-weight: bold; text-align: center; font-size: 14px;">';
 
 					if (strlen($row_detalle["peso_muestraseca"]) > 0) {
 						$html .= '  	' . round($row_detalle["peso_muestrahumeda"] - $row_detalle["peso_muestraseca"], 2);
@@ -11785,7 +11813,7 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 					$html .= '  </td>';
 
 					// % Humedad
-					$html .= '  <td id="row_promedio_' . $row_detalle["ID_CABECERA"] . '_' . $item_id . '" style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; font-weight: bold; text-align: center; font-size: 14px; ' . ((strlen($row_detalle["porc_humedad"]) > 0) ? 'background-color: #BB8CDD;' : '') . '">';
+					$html .= '  <td id="row_promedio_' . $row_detalle["ID_CABECERA"] . '_' . $item_id . '" data-iddetalle="' . $row_detalle["ID_DETALLE"] . '" style="border: solid; border-width: 1px; border-color: #D9D9D9; vertical-align: middle; font-weight: bold; text-align: center; font-size: 14px; ' . ((strlen($row_detalle["porc_humedad"]) > 0) ? 'background-color: #BB8CDD;' : '') . '">';
 					$html .= '  	' . number_format($row_detalle["porc_humedad"], 2, '.', '');
 					$html .= '  </td>';
 
@@ -12060,6 +12088,170 @@ CONCAT(E.nombres, ' ', E.apellido_paterno) AS NOMBRES,
 		}
 
 		echo json_encode(array('estado' => $estado));
+
+		break;
+
+	case 'editar_PesoHumedad_Cierre':
+		$estado = 0;
+		$mensaje = '';
+
+		// Recuperando parámetros
+		$id_detalle = intval($_POST["id_detalle"]);
+		$tipo_peso = intval($_POST["tipo_peso"]);
+		$peso = isset($_POST["peso"]) ? $_POST["peso"] : '';
+		$usuario_registro = isset($_SESSION["usu_usuario"]) ? $_SESSION["usu_usuario"] : '';
+
+		// Validando datos
+		if ($id_detalle <= 0) {
+			echo json_encode(array('estado' => 0, 'mensaje' => 'El análisis seleccionado no es válido.'));
+
+			break;
+		}
+
+		if ($tipo_peso < 1 || $tipo_peso > 3) {
+			echo json_encode(array('estado' => 0, 'mensaje' => 'El tipo de peso seleccionado no es válido.'));
+
+			break;
+		}
+
+		if (!is_numeric($peso) || floatval($peso) <= 0) {
+			echo json_encode(array('estado' => 0, 'mensaje' => 'El Peso ingresado no es válido.'));
+
+			break;
+		}
+
+		$peso = floatval($peso);
+
+		// Determinando los campos a actualizar
+		if ($tipo_peso == 1) {
+			$campo_peso = 'peso_bandeja';
+			$campo_fechahora = 'fechahora_pesobandeja';
+			$campo_usuario = 'usuario_pesobandeja';
+		}
+
+		if ($tipo_peso == 2) {
+			$campo_peso = 'peso_muestrahumeda';
+			$campo_fechahora = 'fechahora_muestrahumeda';
+			$campo_usuario = 'usuario_muestrahumeda';
+		}
+
+		if ($tipo_peso == 3) {
+			$campo_peso = 'peso_muestraseca';
+			$campo_fechahora = 'fechahora_muestraseca';
+			$campo_usuario = 'usuario_muestraseca';
+		}
+
+		// Actualiza el peso y recalcula el % de humedad de la fila
+		$q_save = "UPDATE analisislq_humedad_analisis
+									SET " . $campo_peso . " = " . $peso . ",
+											" . $campo_fechahora . " = '" . $g_fecha . "',
+											" . $campo_usuario . " = '" . $usuario_registro . "',
+											porc_humedad = ROUND((((peso_muestrahumeda - peso_bandeja) - (peso_muestraseca - peso_bandeja)) / (peso_muestrahumeda - peso_bandeja)) * 100, 2)
+								WHERE Id = " . $id_detalle;
+
+		if ($res_save = mysqli_query($enlace, $q_save)) {
+			if (mysqli_affected_rows($enlace) > 0) {
+				$estado = 1;
+
+				// Obtiene la cabecera raíz del análisis (el cierre siempre se aplica sobre la original,
+				// por lo que un reanálisis se agrupa con la cabecera de la que proviene)
+				$id_raiz = 0;
+				$is_cierre = 0;
+				$tiene_reanalisis = 0;
+
+				$q_cabecera = "SELECT IFNULL(C.id_reanalisis_de, C.Id) AS ID_RAIZ,
+																(SELECT x.is_cierre
+																	 FROM analisislq_humedad_cabecera x
+																	WHERE x.Id = IFNULL(C.id_reanalisis_de, C.Id)) AS IS_CIERRE,
+																(SELECT x.tiene_reanalisis
+																	 FROM analisislq_humedad_cabecera x
+																	WHERE x.Id = IFNULL(C.id_reanalisis_de, C.Id)) AS TIENE_REANALISIS
+													FROM analisislq_humedad_analisis A
+															 INNER JOIN analisislq_humedad_cabecera C ON A.id_cabecera = C.Id
+											 WHERE A.Id = " . $id_detalle;
+
+				if ($res_cabecera = mysqli_query($enlace, $q_cabecera)) {
+					if ($row_cabecera = mysqli_fetch_assoc($res_cabecera)) {
+						$id_raiz = $row_cabecera["ID_RAIZ"];
+						$is_cierre = $row_cabecera["IS_CIERRE"];
+						$tiene_reanalisis = $row_cabecera["TIENE_REANALISIS"];
+					}
+				}
+
+				// Si el análisis ya está cerrado, recalcula el promedio del cierre con los
+				// análisis que entraron en él y lo vuelve a propagar a la tabla de validación
+				if ($id_raiz > 0 && $is_cierre == 1) {
+					$cierre_prom = null;
+
+					$q_prom = "SELECT ROUND(AVG(A.porc_humedad), 2) AS PROM
+										 FROM analisislq_humedad_analisis A
+										WHERE A.cierre_pesos = 1
+											AND (A.id_cabecera = " . $id_raiz . "
+													 OR A.id_cabecera IN (SELECT x.Id
+																									FROM analisislq_humedad_cabecera x
+																								 WHERE x.id_reanalisis_de = " . $id_raiz . "))";
+
+					if ($res_prom = mysqli_query($enlace, $q_prom)) {
+						if ($row_prom = mysqli_fetch_assoc($res_prom)) {
+							$cierre_prom = $row_prom["PROM"];
+						}
+					}
+
+					if ($cierre_prom !== null) {
+						$q_update = "UPDATE analisislq_humedad_cabecera
+												 SET cierre_prom = " . $cierre_prom . "
+											 WHERE Id = " . $id_raiz;
+
+						if ($res_update = mysqli_query($enlace, $q_update)) {
+							$q_update = "UPDATE despachos_primertramo_validaciondatos V
+																INNER JOIN analisislq_humedad_cabecera C ON V.lote_cod_lote = C.cod_interno
+														SET V.operaciones_humedad = C.cierre_prom
+													WHERE C.Id = " . $id_raiz;
+
+							if ($res_update = mysqli_query($enlace, $q_update)) {
+							}
+						} else {
+							$estado = 0;
+							$mensaje = 'Ocurrió un error al recalcular el promedio del cierre.';
+						}
+					}
+				}
+
+				// Devuelve los valores ya recalculados para que la pantalla actualice solo esta fila
+				$datos = array();
+
+				$q_fila = "SELECT peso_bandeja,
+														peso_muestrahumeda,
+														peso_muestraseca,
+														porc_humedad
+										 FROM analisislq_humedad_analisis
+										WHERE Id = " . $id_detalle;
+
+				if ($res_fila = mysqli_query($enlace, $q_fila)) {
+					if ($row_fila = mysqli_fetch_assoc($res_fila)) {
+						// Los pesos se mandan como texto porque la columna es FLOAT y json_encode
+						// los serializaría con todos los decimales de la conversión binaria
+						$datos['peso_bandeja'] = (strlen($row_fila["peso_bandeja"]) > 0) ? (string) $row_fila["peso_bandeja"] : '';
+						$datos['peso_muestrahumeda'] = (strlen($row_fila["peso_muestrahumeda"]) > 0) ? (string) $row_fila["peso_muestrahumeda"] : '';
+						$datos['peso_muestraseca'] = (strlen($row_fila["peso_muestraseca"]) > 0) ? (string) $row_fila["peso_muestraseca"] : '';
+						$datos['dif_pesos'] = (strlen($row_fila["peso_muestraseca"]) > 0) ? (string) round($row_fila["peso_muestrahumeda"] - $row_fila["peso_muestraseca"], 2) : '';
+						$datos['porc_humedad'] = number_format($row_fila["porc_humedad"], 2, '.', '');
+						$datos['tiene_humedad'] = (strlen($row_fila["porc_humedad"]) > 0) ? 1 : 0;
+					}
+				}
+
+				$datos['id_raiz'] = $id_raiz;
+				$datos['is_cierre'] = $is_cierre;
+				$datos['cierre_prom'] = (isset($cierre_prom) && $cierre_prom !== null) ? number_format($cierre_prom, 2, '.', '') : '';
+				$datos['bgcolor_prom'] = (($tiene_reanalisis == 0) ? f_AnalisisHumedad_CriterioAceptacion($enlace, $id_raiz) : '#D9D9D9');
+			} else {
+				$mensaje = 'No se encontró el análisis seleccionado.';
+			}
+		} else {
+			$mensaje = 'Ocurrió un error al momento de grabar el peso.';
+		}
+
+		echo json_encode(array('estado' => $estado, 'mensaje' => $mensaje, 'datos' => (isset($datos) ? $datos : null)));
 
 		break;
 

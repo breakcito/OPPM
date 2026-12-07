@@ -362,6 +362,36 @@
 		  </div>
 		</div>
 
+		<div class="modal fade" id="modal_editpeso" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="modal_editpesoLabel" aria-hidden="true">
+		  <div class="modal-dialog" style="margin-top: 15%;">
+		    <div class="modal-content">
+		      <div class="modal-header">
+		        <div class="d-flex">
+		        	<h1 class="modal-title fs-5" id="modal_editpesoLabel"></h1>
+		        	<h5 class="modal-title fs-5" id="lbl_editpeso_muestra" style="margin-left: 5px; color: #337ab7;"></h5>
+		        	<h5 class="modal-title fs-5" id="lbl_editpeso_item" style="color: #FF5F5D;"></h5>
+		        </div>
+		      </div>
+
+		      <div class="modal-body">
+		        <div class="row" style="padding: 5px; margin-left: 5px;">
+							<div class="d-flex" style="margin-top: -5px; padding-left: 10px; padding-right: 25px;">
+								<input id="txt_editpeso" type="number" step="0.001" class="form-control" style="font-size: 16px; font-weight: bold; text-align: center; background-color: #F2AA52; height: 45px;">
+							</div>
+						</div>
+					</div>
+
+		      <input id="editpeso_iddetalle" type="hidden">
+		      <input id="editpeso_tipopeso" type="hidden">
+
+		      <div class="modal-footer">
+		        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+		        <button id="btn_editpeso_confirmar" type="button" class="btn btn-warning" onclick="f_EditPeso_Guardar();" style="font-size: 14px;">Confirmar</button>
+		      </div>
+		    </div>
+		  </div>
+		</div>
+
 		<!-- Referenciando a JQuery -->
 		<script src="https://code.jquery.com/jquery-3.6.0.min.js" integrity="sha256-/xUj+3OJU5yExlq6GSYGSHk7tPXikynS7ogEvDej/m4=" crossorigin="anonymous"></script>
 		<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-A3rJD856KowSb7dwlZdYEkO39Gagi7vIsF0jrRAoQmDKKtQBHUuLZ9AsSv4jD4Xa" crossorigin="anonymous"></script>
@@ -440,7 +470,7 @@
 
 	        f_LoadingListaMuestras(1);
 
-	        $.post( "apis/backend.php", { accion: "get_AnalisisHumedad_Cierre", fecha_inicio: fecha_inicio, fecha_fin: fecha_fin, filtro_estado: filtro_estado, cod_interno: cod_interno, id_rol: <?php echo $id_rol ?> }, 
+	        $.post( "apis/backend.php", { accion: "get_AnalisisHumedad_Cierre", fecha_inicio: fecha_inicio, fecha_fin: fecha_fin, filtro_estado: filtro_estado, cod_interno: cod_interno, id_rol: <?php echo $id_rol ?>, permite_editar_pesos: 1 }, 
 	          function( data ) {
 	            if(data.estado == 1){
 	            	$("#tbl_muestras").html(data.html);
@@ -866,6 +896,11 @@
       	$("#txt_getpeso").focus();
     	});
 
+    	$("#modal_editpeso").on('shown.bs.modal', function(){
+      	$("#txt_editpeso").focus();
+      	$("#txt_editpeso").select();
+    	});
+
 			function f_LoadingImagenes(_is_show){
 				if (_is_show == 1){
 					$("#wt_imagenes").show();
@@ -1096,6 +1131,122 @@
 	            }
 
 	          }, "json");
+      }
+
+      function f_EditPeso_Show(_id_detalle, _tipo_peso, _peso, _cod_interno, _item){
+      	var _titulo = '';
+
+      	if (_tipo_peso == 1){
+      		_titulo = 'Tara (Peso Bandeja)';
+      	}
+
+      	if (_tipo_peso == 2){
+      		_titulo = 'Peso Húmedo + Tara';
+      	}
+
+      	if (_tipo_peso == 3){
+      		_titulo = 'Peso Seco + Tara';
+      	}
+
+      	$("#modal_editpesoLabel").html(_titulo + ': ');
+      	$("#lbl_editpeso_muestra").html(_cod_interno);
+      	$("#lbl_editpeso_item").html(' - ' + _item);
+
+      	$("#editpeso_iddetalle").val(_id_detalle);
+      	$("#editpeso_tipopeso").val(_tipo_peso);
+
+      	$("#txt_editpeso").val(_peso);
+
+      	f_OpenModal('modal_editpeso');
+      }
+
+      function f_EditPeso_Guardar(){
+      	var _id_detalle = $("#editpeso_iddetalle").val();
+      	var _tipo_peso = $("#editpeso_tipopeso").val();
+      	var _peso = $("#txt_editpeso").val();
+
+      	// Validando datos
+      		if (_peso == null || _peso.length == 0){
+      			alert("Debe ingresar el Peso.");
+
+      			return;
+      		}
+      		if (isNaN(_peso) || parseFloat(_peso) <= 0){
+      			alert("El Peso ingresado no es válido.");
+
+      			return;
+      		}
+
+      	// Grabando datos
+      		$("#btn_editpeso_confirmar").prop('disabled', true);
+
+      		$.post( "apis/backend.php", { accion: "editar_PesoHumedad_Cierre", id_detalle: _id_detalle, tipo_peso: _tipo_peso, peso: _peso },
+	          function( data ) {
+	          	$("#btn_editpeso_confirmar").prop('disabled', false);
+
+	            if(data.estado == 1){
+	            	f_cerrarModal("modal_editpeso");
+
+	            	f_EditPeso_ActualizarFila(_id_detalle, data.datos);
+	            }
+	            else{
+	              alert((data.mensaje != undefined && data.mensaje.length > 0) ? data.mensaje : "Ocurrió un error al momento de grabar el peso.");
+	            }
+
+	          }, "json");
+      }
+
+      // Actualiza en pantalla únicamente las celdas de la fila editada
+      function f_EditPeso_ActualizarFila(_id_detalle, _datos){
+      	// Pesos
+      		$("#val_pesobandeja_" + _id_detalle).html(_datos.peso_bandeja);
+      		$("#val_pesohumedo_" + _id_detalle).html(_datos.peso_muestrahumeda);
+      		$("#val_pesoseco_" + _id_detalle).html(_datos.peso_muestraseca);
+
+      	// Diferencia de pesos
+      		$("#td_difpesos_" + _id_detalle).html(_datos.dif_pesos);
+
+      	// % Humedad
+      		var $humedad = $("#tbl_muestras td[data-iddetalle='" + _id_detalle + "']");
+
+      		$humedad.html(_datos.porc_humedad);
+      		$humedad.css('background-color', ((_datos.tiene_humedad == 1) ? '#BB8CDD' : ''));
+
+      	// Si la fila quedó sin % de humedad, deja de ser parte del cierre
+      		if (_datos.tiene_humedad == 0){
+      			$("#tbl_muestras input[id^='chk_iddetalle_']").each(function(){
+      				if ($(this).val() == _id_detalle){
+      					var _id_chk = this.id.replace('chk_iddetalle_', 'row_chk_');
+
+      					$("#" + _id_chk).remove();
+      					$(this).remove();
+      				}
+      			});
+      		}
+
+      	// % Promedio
+      		if (_datos.is_cierre == 1){
+      			$("#td_prom_" + _datos.id_raiz).html(_datos.cierre_prom);
+      			$("#td_prom_" + _datos.id_raiz).css('background-color', _datos.bgcolor_prom);
+      			$("#td_prom_" + _datos.id_raiz).css('color', ((_datos.bgcolor_prom == '#FF5F5D') ? '#ffffff' : ''));
+      		}
+      		else{
+      			// Recalcula el promedio con los checks actuales, que es lo que se envía al cerrar
+      			f_RowSelected(_datos.id_raiz, f_GetIndiceCierre(_datos.id_raiz));
+      		}
+      }
+
+      // Ubica el índice de los objetos de Cierre de una cabecera
+      function f_GetIndiceCierre(_id_cabecera){
+      	var _indice = '';
+
+      	$("#tbl_muestras input[id^='rowchk_cierre_']").each(function(){
+      		if ($(this).val() == _id_cabecera){
+      			_indice = this.id.replace('rowchk_cierre_', '');
+      		}
+      	});
+
+      	return _indice;
       }
 
       function f_SaveImagen(_id_cabecera){

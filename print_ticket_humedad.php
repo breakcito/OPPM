@@ -12,6 +12,10 @@
 	use Dompdf\Dompdf;
 	use Dompdf\Options;
 
+error_reporting(0);
+ini_set('display_errors', 0);
+ini_set('display_startuo_errors', 0);
+
 	$id_md5 = $_GET["x"];
 
 	// Ruta logo

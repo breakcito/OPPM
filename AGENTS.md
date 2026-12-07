@@ -13,29 +13,15 @@ Archivo backend: \apis\backend.php
 
 ==================================================
 
-Modulo: Resumen de Balanza
-    C:\wamp64\www\oppmerp\resumen_balanza_prev.php
+Modulo: Cierre de Análisis de Humedad
+    C:\wamp64\www\oppmerp\preparacion_analisishumedad_cierre.php
 
-Para aquellos lotes que son del segundo tramo/despachados/vendidos, es decir, aquellos que vienen de la tabla "despachos_segundotramo_distribucion_lotes", permite editar el tipo de carga de ese lote. Al hacerlo, si elige la opcion de "Big bag" debera indicar la cantida de bigbags, ademas del motivo del cambio. Si hubo alguna modificacion de tipo de carga, mostrar ese indicador como relojito y al hacer click mostrar los cambios que hubieron para ese campo. Considera que esta informacion actualizada debe verse reflejada en el ticket de balanza de ese lote C:\wamp64\www\oppmerp\print_ticketbalanza_segundotramo.php , para ello considera que ya hay un ejemplo de como podrias proceder a la hora de la edicion, pero este ejemplo es para fechas de pesaje , ello se encuentra en el case de "grabar_EditFechaPesoinicial", el cual a su vez llama a la funcion de "cerrar_lote_desde_segundo_tramo" para actualizar estos datos, pero asegurate de corroborar que esto si se esta actualizando correctamente. Por cierto, al listar los lotes con tipo de carga Big bag, muestra algo asi  "Big Bag | 5" para que asi sepan el numero de bigbags que indicaron. Recuerda que la tabla de despachos_segundotramo_distribucion_lotes tiene el campo de num_bigbag y tambien la de cambios_log.
+Permitir editar los pesos de cada analisis (A o B) de:
+    peso_bandeja: Tara (Peso Bandeja)
+    peso_muestrahumeda: Peso Húmedo +Tara
+    peso_muestraseca: Peso Seco + Tara
 
+Por cada columna, coloca un lapiz para poder editar estos valores. Esto se renderiza en la tabla de "#tbl_muestras" del modulo. 
 
 Cases relevantes:
-- get_ListaResumenBalanza
-- grabar_EditFechaPesoinicial
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
-- 
+    get_AnalisisHumedad_Cierre
